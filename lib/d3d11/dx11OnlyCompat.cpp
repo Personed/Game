@@ -1,4 +1,4 @@
-// Shared compatibility symbols required by the DX11-only client build.
+// Legacy serialization symbols shared by the DX11 client and dedicated server.
 
 #include "../wpch.hpp"
 #include "../postProcessHndl.hpp"

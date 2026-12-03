@@ -1864,7 +1864,7 @@
       <AdditionalIncludeDirectories>$(SolutionDir)DX11_Futura_Extraido\extern\dxsdk\Include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_ENABLE_DX11=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="d3d11\dx11OnlyCompat.cpp" Condition="'$(Configuration)|$(Platform)'=='Retail|x64'" />
+    <ClCompile Include="d3d11\dx11OnlyCompat.cpp" Condition="'$(Platform)'=='x64'" />
     <ClCompile Include="d3d11\engdd11.cpp" Condition="'$(Configuration)|$(Platform)'=='Retail|x64'">
       <Optimization>MaxSpeed</Optimization>
       <FavorSizeOrSpeed>Speed</FavorSizeOrSpeed>
