@@ -1,459 +1,87 @@
-name: Build and Release
-
+name: LAN candidate smoke validation
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
-    inputs:
-      version:
-        description: "Tag de destino (v1.2.3 ou v1.2.3-rc.1)"
-        required: true
-        type: string
-
 permissions:
   contents: read
-
+  actions: read
 jobs:
-  version:
-    if: github.event_name == 'push' || github.ref_type == 'branch'
-    runs-on: windows-2022
-    outputs:
-      tag: ${{ steps.version.outputs.tag }}
-      prerelease: ${{ steps.version.outputs.prerelease }}
-    steps:
-      - name: Validate release version
-        id: version
-        shell: pwsh
-        env:
-          REQUESTED_VERSION: ${{ inputs.version }}
-        run: |
-          $number = '(?:0|[1-9][0-9]*)'
-          $version = if ($env:GITHUB_EVENT_NAME -eq 'push') { $env:GITHUB_REF_NAME } else { $env:REQUESTED_VERSION }
-          if ($version -cnotmatch "\Av$number\.$number\.$number(?:-(?:alpha|beta|rc)\.[1-9][0-9]*)?\z") {
-            throw 'Use vMAJOR.MINOR.PATCH or append -alpha.N, -beta.N or -rc.N (N starts at 1).'
-          }
-          "tag=$version" >> $env:GITHUB_OUTPUT
-          "prerelease=$($version.Contains('-').ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
-
-  build:
-    if: github.event_name == 'workflow_dispatch'
-    needs: version
+  smoke:
     runs-on: windows-2025-vs2026
+    timeout-minutes: 35
+    env:
+      CANDIDATE_REVISION: 801055ff5510edceb2abfd899a24b91da790bc05
     steps:
       - uses: actions/checkout@v6
         with:
           lfs: false
-
-      - uses: microsoft/setup-msbuild@v2
-        with:
-          vs-version: '[18.0,19.0)'
-          msbuild-architecture: x64
-
-      - name: Build x64 client and dedicated server
-        shell: pwsh
-        run: |
-          foreach ($configuration in @('Retail', 'Retail Server')) {
-            $errorLog = Join-Path $env:RUNNER_TEMP 'msbuild-errors.log'
-            Write-Host "Building $configuration (x64)"
-            msbuild Game.sln -m -t:Build "-p:Configuration=$configuration" -p:Platform=x64 -fl "-flp:LogFile=$errorLog;ErrorsOnly"
-            $exitCode = $LASTEXITCODE
-            if ($exitCode -ne 0) {
-              if (Test-Path -LiteralPath $errorLog) {
-                Get-Content -LiteralPath $errorLog |
-                  Where-Object { $_ -match '\berror\s+\w+\s*:' } | Select-Object -Unique -First 20 |
-                  ForEach-Object { Write-Host "::error title=MSBuild $configuration::$($_.Replace('%', '%25'))" }
-              }
-              throw "$configuration build failed ($exitCode)"
-            }
-          }
-
-      - name: Collect candidate binaries
-        shell: pwsh
-        run: |
-          $targets = @(
-            @{ Name = 'client'; Directory = 'build/port-x64/dist/client'; Executable = 'DayZ.exe' },
-            @{ Name = 'server'; Directory = 'build/port-x64/dist/server'; Executable = 'DayZServer.exe' }
-          )
-
-          foreach ($target in $targets) {
-            $source = Join-Path $PWD $target.Directory
-            $destination = Join-Path $PWD "out/$($target.Name)"
-            $executable = Join-Path $source $target.Executable
-            if (-not (Test-Path $executable)) { throw "Build output missing: $executable" }
-            New-Item -ItemType Directory -Path $destination -Force | Out-Null
-            Copy-Item -LiteralPath $executable -Destination $destination
-            Get-ChildItem -LiteralPath $source -File -Filter '*.dll' | Copy-Item -Destination $destination
-          }
-
-      - name: Check package script with small fixtures
-        shell: pwsh
-        run: pwsh -File .github/scripts/test-package-release.ps1
-
-      - name: Write candidate metadata
-        shell: pwsh
-        env:
-          RELEASE_TAG: ${{ needs.version.outputs.tag }}
-        run: |
-          $files = @()
-          foreach ($role in @('client', 'server')) {
-            foreach ($file in Get-ChildItem -LiteralPath "out/$role" -File -Force) {
-              $relative = "$role/$($file.Name)"
-              $files += [pscustomobject]@{
-                path = $relative
-                size = [long]$file.Length
-                sha256 = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-              }
-            }
-          }
-          if (-not ($files | Where-Object { $_.path -ceq 'client/DayZ.exe' }) -or
-              -not ($files | Where-Object { $_.path -ceq 'server/DayZServer.exe' })) {
-            throw 'Candidate executable files are missing.'
-          }
-          $metadata = [ordered]@{
-            releaseTag = $env:RELEASE_TAG
-            candidateRevision = (git rev-parse HEAD).Trim()
-            candidateRunId = [string]$env:GITHUB_RUN_ID
-            artifactName = "dayz-candidate-$env:GITHUB_RUN_ID"
-            files = @($files | Sort-Object path -CaseSensitive)
-          }
-          $json = ConvertTo-Json -InputObject $metadata -Depth 5
-          [System.IO.File]::WriteAllText((Join-Path $PWD 'out/candidate-metadata.json'), $json, [System.Text.UTF8Encoding]::new($false))
-
-      - name: Upload versioned test candidate
-        uses: actions/upload-artifact@v7
-        with:
-          name: dayz-candidate-${{ github.run_id }}
-          path: out/
-          if-no-files-found: error
-          retention-days: 30
-
-  release:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
-    needs: version
-    concurrency:
-      group: release-${{ github.ref }}
-      cancel-in-progress: false
-    runs-on: windows-2022
-    permissions:
-      contents: write
-      actions: read
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          lfs: false
-          fetch-depth: 0
-
-      - name: Require tested compatibility record
-        id: tested
-        shell: pwsh
-        run: |
-          $report = Get-Content -LiteralPath 'release-assets/COMPATIBILITY-TESTED.md' -Raw
-          $resultLines = @([regex]::Matches($report, '(?m)^Result:[^\r\n]*\r?$'))
-          if ($resultLines.Count -ne 1 -or $resultLines[0].Value.TrimEnd("`r") -cne 'Result: PASS') {
-            throw 'The compatibility report must contain exactly one result field with the exact value: Result: PASS'
-          }
-          $labels = @(
-            'Candidate run ID',
-            'Candidate revision',
-            'Candidate artifact name',
-            'Client executable SHA-256',
-            'Server executable SHA-256',
-            'Client package manifest SHA-256',
-            'Server package manifest SHA-256',
-            'Server OS / architecture',
-            'Client OS / architecture',
-            'Clean-extract location (server)',
-            'Clean-extract location (client)',
-            'Exact server command',
-            'Exact client command',
-            'Server config / mission',
-            'Private/LAN runtime outcome (Steam and BattlEye disabled)',
-            'LAN join outcome',
-            'Playable-world entry outcome',
-            'Disconnect outcome',
-            'Reconnect outcome',
-            'Server cleanup evidence (process stopped, data/config preserved)',
-            'Client log path and relevant excerpts',
-            'Server log path and relevant excerpts'
-          )
-          $values = @{}
-          foreach ($label in $labels) {
-            $matches = [regex]::Matches($report, "(?m)^- $([regex]::Escape($label)):[ \t]*(.*?)[ \t]*$")
-            if ($matches.Count -ne 1 -or [string]::IsNullOrWhiteSpace($matches[0].Groups[1].Value)) {
-              throw "Compatibility report must contain one non-empty '$label' field."
-            }
-            $values[$label] = $matches[0].Groups[1].Value.Trim()
-          }
-          if ($values['Candidate run ID'] -notmatch '^\d+$') { throw 'Candidate run ID must be numeric.' }
-          if ($values['Candidate revision'] -notmatch '(?i)^[0-9a-f]{40,64}$') { throw 'Candidate revision must be a full Git commit ID.' }
-          foreach ($label in @('Client executable SHA-256', 'Server executable SHA-256', 'Client package manifest SHA-256', 'Server package manifest SHA-256')) {
-            if ($values[$label] -notmatch '(?i)^[0-9a-f]{64}$') { throw "'$label' must be a SHA-256 value." }
-          }
-          if ($values['Candidate artifact name'] -cne "dayz-candidate-$($values['Candidate run ID'])") {
-            throw 'Candidate artifact name must match its run ID.'
-          }
-          "candidate_run_id=$($values['Candidate run ID'])" >> $env:GITHUB_OUTPUT
-          "candidate_revision=$($values['Candidate revision'])" >> $env:GITHUB_OUTPUT
-          "candidate_artifact_name=$($values['Candidate artifact name'])" >> $env:GITHUB_OUTPUT
-          "client_executable_sha256=$($values['Client executable SHA-256'])" >> $env:GITHUB_OUTPUT
-          "server_executable_sha256=$($values['Server executable SHA-256'])" >> $env:GITHUB_OUTPUT
-          "client_manifest_sha256=$($values['Client package manifest SHA-256'])" >> $env:GITHUB_OUTPUT
-          "server_manifest_sha256=$($values['Server package manifest SHA-256'])" >> $env:GITHUB_OUTPUT
-
-      - name: Install GitHub CLI
-        shell: pwsh
-        run: |
-          if (-not (Get-Command 'gh.exe' -ErrorAction SilentlyContinue)) {
-            choco install gh --yes --no-progress
-            if ($LASTEXITCODE -ne 0) { throw 'Could not install GitHub CLI.' }
-          }
-          gh version
-          if ($LASTEXITCODE -ne 0) { throw 'GitHub CLI is unavailable.' }
-
       - uses: actions/download-artifact@v8
         with:
-          name: ${{ steps.tested.outputs.candidate_artifact_name }}
-          path: candidate
+          name: dayz-candidate-47166787995
+          run-id: 47166787995
           github-token: ${{ github.token }}
-          repository: ${{ github.repository }}
-          run-id: ${{ steps.tested.outputs.candidate_run_id }}
-
-      - name: Verify exact candidate and allowed evidence-only change
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CANDIDATE_RUN_ID: ${{ steps.tested.outputs.candidate_run_id }}
-          CANDIDATE_REVISION: ${{ steps.tested.outputs.candidate_revision }}
-          CANDIDATE_ARTIFACT_NAME: ${{ steps.tested.outputs.candidate_artifact_name }}
-          RELEASE_TAG: ${{ needs.version.outputs.tag }}
-          CLIENT_EXECUTABLE_SHA256: ${{ steps.tested.outputs.client_executable_sha256 }}
-          SERVER_EXECUTABLE_SHA256: ${{ steps.tested.outputs.server_executable_sha256 }}
-        run: |
-          $runJson = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:CANDIDATE_RUN_ID"
-          if ($LASTEXITCODE -ne 0) { throw 'Could not retrieve the candidate workflow run.' }
-          $candidateRun = $runJson | ConvertFrom-Json
-          if ([string]$candidateRun.status -cne 'completed' -or [string]$candidateRun.conclusion -cne 'success') {
-            throw 'The candidate workflow run did not complete successfully.'
-          }
-          if ([string]$candidateRun.event -cne 'workflow_dispatch') {
-            throw 'The candidate workflow run was not created by workflow_dispatch.'
-          }
-          if ([string]$candidateRun.path -cne '.github/workflows/build-release.yml' -or
-              [string]$candidateRun.name -cne 'Build and Release') {
-            throw 'The candidate run used a different workflow.'
-          }
-          if ([string]$candidateRun.head_sha -ine $env:CANDIDATE_REVISION) {
-            throw 'The candidate run revision does not match the compatibility report.'
-          }
-
-          $metadataPath = Join-Path $PWD 'candidate/candidate-metadata.json'
-          if (-not (Test-Path -LiteralPath $metadataPath -PathType Leaf)) { throw 'Candidate metadata is missing.' }
-          $metadata = Get-Content -LiteralPath $metadataPath -Raw | ConvertFrom-Json
-          if ([string]$metadata.candidateRunId -cne $env:CANDIDATE_RUN_ID -or
-              [string]$metadata.candidateRevision -ine $env:CANDIDATE_REVISION -or
-              [string]$metadata.artifactName -cne $env:CANDIDATE_ARTIFACT_NAME) {
-            throw 'Candidate metadata does not match the compatibility report.'
-          }
-          if ([string]$metadata.releaseTag -cne $env:RELEASE_TAG) {
-            throw 'The candidate was not built for this release tag.'
-          }
-
-          $actualFiles = @(Get-ChildItem -LiteralPath (Join-Path $PWD 'candidate') -File -Recurse |
-            Where-Object { $_.FullName -ne $metadataPath } |
-            ForEach-Object { $_.FullName.Substring((Join-Path $PWD 'candidate').TrimEnd('\').Length + 1).Replace('\', '/') })
-          $metadataFiles = @($metadata.files)
-          if (-not $metadataFiles -or $metadataFiles.Count -ne $actualFiles.Count) { throw 'Candidate artifact file list does not match its metadata.' }
-          $declaredPaths = @($metadataFiles | ForEach-Object { [string]$_.path })
-          if (@($declaredPaths | Where-Object { $_ -notmatch '^(client|server)/[^/]+$' -or $_ -match '[\\:]' -or $_ -notmatch '(?i)\.(exe|dll)$' }).Count -gt 0) {
-            throw 'Candidate metadata contains a path outside the executable/runtime-DLL layout.'
-          }
-          if (@($declaredPaths | Select-Object -Unique).Count -ne $declaredPaths.Count) { throw 'Candidate metadata has duplicate paths.' }
-          $actualSorted = [string[]]$actualFiles
-          $declaredSorted = [string[]]$declaredPaths
-          [Array]::Sort($actualSorted, [System.StringComparer]::Ordinal)
-          [Array]::Sort($declaredSorted, [System.StringComparer]::Ordinal)
-          if ([string]::Join("`n", $actualSorted) -cne [string]::Join("`n", $declaredSorted)) {
-            throw 'Candidate artifact files do not match the metadata path list.'
-          }
-
-          $fileHashes = @{}
-          foreach ($entry in $metadataFiles) {
-            $path = [string]$entry.path
-            $filePath = Join-Path (Join-Path $PWD 'candidate') ($path.Replace('/', '\'))
-            $file = Get-Item -LiteralPath $filePath
-            $hash = (Get-FileHash -LiteralPath $filePath -Algorithm SHA256).Hash.ToLowerInvariant()
-            if ([long]$entry.size -ne $file.Length -or [string]$entry.sha256 -ine $hash) {
-              throw "Candidate file hash/size mismatch: $path"
-            }
-            $fileHashes[$path] = $hash
-          }
-          if ($fileHashes['client/DayZ.exe'] -ine $env:CLIENT_EXECUTABLE_SHA256 -or
-              $fileHashes['server/DayZServer.exe'] -ine $env:SERVER_EXECUTABLE_SHA256) {
-            throw 'Candidate executable hashes do not match the compatibility report.'
-          }
-
-          git merge-base --is-ancestor $env:CANDIDATE_REVISION $env:GITHUB_SHA
-          if ($LASTEXITCODE -ne 0) { throw 'Tested candidate revision is not an ancestor of this tag.' }
-          $evidencePath = 'release-assets/COMPATIBILITY-TESTED.md'
-          $changed = @(git diff --name-only $env:CANDIDATE_REVISION $env:GITHUB_SHA)
-          if ($LASTEXITCODE -ne 0) { throw 'Could not compare candidate and tagged revisions.' }
-          $unexpected = @($changed | Where-Object { $_ -cne $evidencePath })
-          if ($unexpected.Count -gt 0) { throw "Files other than the compatibility evidence changed: $($unexpected -join ', ')" }
-          if (-not ($changed -ccontains $evidencePath)) { throw 'The compatibility evidence report must change between the tested candidate and the tag.' }
-
-      - name: Fetch LFS objects into cache without checkout
+          path: candidate
+      - name: Prepare DirectX prerequisites
         shell: pwsh
         run: |
-          git lfs version
-          if ($LASTEXITCODE -ne 0) { throw 'Git LFS is unavailable.' }
-          git lfs fetch --include='release-assets/client/**,release-assets/server/**' origin $env:GITHUB_REF
-          if ($LASTEXITCODE -ne 0) { throw "Git LFS fetch failed: $LASTEXITCODE" }
-
-      - name: Package, upload, verify, and publish draft release
+          $directX = Join-Path $env:RUNNER_TEMP 'directx-june-2010.exe'
+          Invoke-WebRequest -Uri 'https://download.microsoft.com/download/8/4/A/84A35BF1-DAFE-4AE8-82AF-AD2AE20B6B14/directx_Jun2010_redist.exe' -OutFile $directX
+          $signature = Get-AuthenticodeSignature -FilePath $directX
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Microsoft Corporation') {
+            throw "Could not verify DirectX redistributable signature ($($signature.Status))."
+          }
+          $directXFiles = Join-Path $env:RUNNER_TEMP 'directx-june-2010'
+          New-Item -ItemType Directory -Path $directXFiles | Out-Null
+          $unpack = Start-Process $directX -ArgumentList "/Q /T:`"$directXFiles`"" -Wait -PassThru
+          if ($unpack.ExitCode -ne 0) { throw "DirectX extraction failed: $($unpack.ExitCode)" }
+          $install = Start-Process (Join-Path $directXFiles 'DXSETUP.exe') -ArgumentList '/silent' -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "DirectX setup failed: $($install.ExitCode)" }
+          foreach ($dll in 'd3dx11_42.dll', 'x3daudio1_6.dll', 'xinput1_3.dll') {
+            if (-not (Test-Path (Join-Path $env:SystemRoot "System32/$dll"))) { throw "Missing DirectX runtime file: $dll" }
+          }
+      - name: Recreate and extract the verified packages
         shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CLIENT_MANIFEST_SHA256: ${{ steps.tested.outputs.client_manifest_sha256 }}
-          SERVER_MANIFEST_SHA256: ${{ steps.tested.outputs.server_manifest_sha256 }}
-          RELEASE_TAG: ${{ needs.version.outputs.tag }}
-          PRERELEASE: ${{ needs.version.outputs.prerelease }}
         run: |
-          $sevenZip = Get-Command '7z.exe' -ErrorAction SilentlyContinue
-          if (-not $sevenZip) {
-            choco install 7zip.install --yes --no-progress
-            if ($LASTEXITCODE -ne 0) { throw 'Could not install 7-Zip.' }
-            $sevenZip = Get-Command '7z.exe' -ErrorAction Stop
+          $ErrorActionPreference = 'Stop'
+          $metadata = Get-Content candidate/candidate-metadata.json -Raw | ConvertFrom-Json
+          if ($metadata.candidateRevision -cne $env:CANDIDATE_REVISION -or $metadata.releaseTag -cne 'v0.1.0') {
+            throw 'Wrong candidate version.'
           }
-          $tag = $env:RELEASE_TAG
-          $channelOptions = @()
-          if ($env:PRERELEASE -ceq 'true') { $channelOptions = @('--prerelease', '--latest=false') }
-          $outputRoot = Join-Path $env:RUNNER_TEMP 'dayz-release'
-          $stageRoot = Join-Path $PWD '.release-stage'
-          New-Item -ItemType Directory -Path $outputRoot -Force | Out-Null
-          New-Item -ItemType Directory -Path $stageRoot -Force | Out-Null
-          $notesPath = Join-Path $outputRoot 'release-notes.md'
-          $notes = @"
-          Build: $tag
-
-          Client: Retail x64. Dedicated server: Retail Server x64.
-          Private/LAN builds with Steam account authentication and BattlEye disabled.
-
-          Each package is split into numbered ZIP parts. Download every part
-          into one folder and extract from the `.zip.001` file with 7-Zip.
-          "@
-          [System.IO.File]::WriteAllText($notesPath, $notes, [System.Text.UTF8Encoding]::new($false))
-          $releaseCreated = $false
-          $expectedAssets = @()
-
-          try {
-            gh release create $tag --draft --verify-tag --title "DayZ $tag" --notes-file $notesPath @channelOptions
-            if ($LASTEXITCODE -ne 0) { throw "Could not create draft release: $LASTEXITCODE" }
-            $releaseCreated = $true
-
-            foreach ($package in @(
-              @{ Role = 'client'; Name = 'Client'; Executable = 'DayZ.exe'; ExpectedManifest = $env:CLIENT_MANIFEST_SHA256 },
-              @{ Role = 'server'; Name = 'Server'; Executable = 'DayZServer.exe'; ExpectedManifest = $env:SERVER_MANIFEST_SHA256 }
-            )) {
-              $prefix = "DayZ-$($package.Name)-$tag"
-              $stage = Join-Path $stageRoot $package.Name
-              $manifest = Join-Path $outputRoot "$prefix.content-manifest.txt"
-              $archive = Join-Path $outputRoot "$prefix.zip"
-              $checksums = Join-Path $outputRoot "$prefix.parts.sha256"
-              $binaryDirectory = Join-Path $PWD "candidate\$($package.Role)"
-              $computedHash = & .github/scripts/package-release.ps1 `
-                -Role $package.Role `
-                -BinaryDirectory $binaryDirectory `
-                -StageDirectory $stage `
-                -ManifestPath $manifest `
-                -RepositoryRoot $PWD `
-                -ArchivePath $archive `
-                -ChecksumPath $checksums `
-                -SevenZipPath $sevenZip.Source
-              if ($computedHash -notmatch '(?i)^[0-9a-f]{64}$') { throw "Packaging did not return a manifest hash for $($package.Name)." }
-              if ($computedHash -ine $package.ExpectedManifest) {
-                throw "$($package.Name) content manifest does not match the tested compatibility report."
-              }
-
-              $parts = @(Get-ChildItem -LiteralPath $outputRoot -File -Filter "$prefix.zip.*" |
-                Where-Object { $_.Name -match '\.\d{3}$' } | Sort-Object Name)
-              if (-not $parts) { throw "No split ZIP parts were created for $($package.Name)." }
-              $uploadFiles = @($parts.FullName) + @($manifest, $checksums)
-              gh release upload $tag @uploadFiles
-              if ($LASTEXITCODE -ne 0) { throw "Could not upload $($package.Name) package assets: $LASTEXITCODE" }
-
-              $partHashes = @{}
-              foreach ($line in [System.IO.File]::ReadAllLines($checksums)) {
-                $match = [regex]::Match($line, '^([0-9a-f]{64})  (.+)$')
-                if (-not $match.Success) { throw "Malformed checksum file: $checksums" }
-                $partHashes[$match.Groups[2].Value] = $match.Groups[1].Value
-              }
-              foreach ($part in $parts) {
-                if (-not $partHashes.ContainsKey($part.Name)) { throw "Missing checksum for ZIP part: $($part.Name)" }
-                $expectedAssets += [pscustomobject]@{
-                  name = $part.Name
-                  size = [long]$part.Length
-                  sha256 = $partHashes[$part.Name]
-                }
-              }
-              $expectedAssets += [pscustomobject]@{
-                name = [System.IO.Path]::GetFileName($manifest)
-                size = [long](Get-Item -LiteralPath $manifest).Length
-                sha256 = $computedHash
-              }
-              $expectedAssets += [pscustomobject]@{
-                name = [System.IO.Path]::GetFileName($checksums)
-                size = [long](Get-Item -LiteralPath $checksums).Length
-                sha256 = (Get-FileHash -LiteralPath $checksums -Algorithm SHA256).Hash.ToLowerInvariant()
-              }
-
-              Remove-Item -LiteralPath $stage -Recurse -Force
-              Remove-Item -LiteralPath $parts.FullName -Force
-              Remove-Item -LiteralPath $manifest, $checksums -Force
+          if (@($metadata.files).Count -ne 2) { throw 'Unexpected number of candidate files.' }
+          foreach ($row in $metadata.files) {
+            if ($row.path -cnotin @('client/DayZ.exe', 'server/DayZServer.exe') -or
+                (Get-FileHash -LiteralPath "candidate/$($row.path)").Hash -ine $row.sha256) {
+              throw 'Candidate binary hash mismatch.'
             }
-
-            $releaseUrl = gh release view $tag --json apiUrl --jq '.apiUrl'
-            $releasePrefix = [regex]::Escape("$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/releases/")
-            if ($LASTEXITCODE -ne 0 -or $releaseUrl -notmatch "\A$releasePrefix[0-9]+\z") {
-              throw 'Could not resolve the draft release API URL.'
-            }
-            $releaseJson = gh api $releaseUrl
-            if ($LASTEXITCODE -ne 0) { throw 'Could not verify uploaded release assets.' }
-            $release = $releaseJson | ConvertFrom-Json
-            if ($release.tag_name -cne $tag -or $release.draft -ne $true -or
-                $release.prerelease -ne ($env:PRERELEASE -ceq 'true')) {
-              throw 'The draft does not match the requested tag and release channel.'
-            }
-            $actualAssets = @($release.assets | ForEach-Object {
-              [pscustomobject]@{
-                name = [string]$_.name
-                size = [long]$_.size
-                digest = [string]$_.digest
-                state = [string]$_.state
-              }
-            })
-            if ($actualAssets.Count -ne $expectedAssets.Count) {
-              throw "Release asset count mismatch: expected $($expectedAssets.Count), found $($actualAssets.Count)."
-            }
-            foreach ($expected in $expectedAssets) {
-              $actual = @($actualAssets | Where-Object { $_.name -ceq $expected.name })
-              if ($actual.Count -ne 1 -or $actual[0].size -ne $expected.size) {
-                throw "Uploaded release asset is missing or has the wrong size: $($expected.name)"
-              }
-              if ($actual[0].state -cne 'uploaded' -or $actual[0].digest -cne "sha256:$($expected.sha256)") {
-                throw "Uploaded release asset digest does not match: $($expected.name)"
-              }
-            }
-
-            gh release edit $tag --draft=false @channelOptions
-            if ($LASTEXITCODE -ne 0) { throw "Could not publish release: $LASTEXITCODE" }
-            $releaseCreated = $false
           }
-          catch {
-            if ($releaseCreated) {
-              $isDraft = gh release view $tag --json isDraft --jq '.isDraft' 2>$null
-              if ($LASTEXITCODE -eq 0 -and $isDraft -eq 'true') {
-                gh release delete $tag --yes
-              }
-            }
-            throw
+          git lfs fetch --include='release-assets/client/**,release-assets/server/**' --exclude='' origin $env:CANDIDATE_REVISION
+          if ($LASTEXITCODE -ne 0) { throw 'Git LFS download failed.' }
+          $sevenZip = (Get-Command 7z.exe).Source
+          $work = Join-Path $env:RUNNER_TEMP 'dayz-lan-smoke'
+          New-Item -ItemType Directory -Path $work | Out-Null
+          $expected = @{
+            client = 'a82a85c4b0edd0f4abbfb92ac073c5b2e2f190d43a4afe3fa1e1dad877679a88'
+            server = '05f945300f30af9d26f4f2dc296a3c0c74381d1921d93eea5909fae8d5b8689f'
           }
+          foreach ($role in 'client', 'server') {
+            $stage = Join-Path $work "$role-stage"
+            $archive = Join-Path $work "$role.zip"
+            $hash = & .github/scripts/package-release.ps1 -Role $role -BinaryDirectory "candidate/$role" -StageDirectory $stage -ManifestPath (Join-Path $work "$role.manifest") -ArchivePath $archive -ChecksumPath (Join-Path $work "$role.sha256") -SevenZipPath $sevenZip
+            if ($hash -cne $expected[$role]) { throw "Tested content manifest mismatch for $role." }
+            Remove-Item -LiteralPath $stage -Recurse -Force
+          }
+          Remove-Item -LiteralPath .git/lfs/objects -Recurse -Force
+          foreach ($role in 'server', 'client') {
+            & $sevenZip x (Join-Path $work "$role.zip.001") "-o$(Join-Path $work $role)" -y | Out-Host
+            if ($LASTEXITCODE -ne 0) { throw "Extraction failed for $role." }
+            Get-ChildItem -LiteralPath $work -File -Filter "$role.zip.*" | Remove-Item -Force
+          }
+      - name: Observe dedicated server startup and LAN client attempts
+        shell: pwsh
+        run: .github/scripts/smoke-lan-runtime.ps1
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: lan-runtime-evidence
+          path: ${{ runner.temp }}/dayz-lan-smoke/evidence
+          if-no-files-found: ignore
+          retention-days: 7
