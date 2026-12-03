@@ -1,6 +1,13 @@
 name: LAN candidate smoke validation
 on:
   workflow_dispatch:
+    inputs:
+      candidate_run_id:
+        required: true
+        type: string
+      candidate_revision:
+        required: true
+        type: string
 permissions:
   contents: read
   actions: read
@@ -9,7 +16,8 @@ jobs:
     runs-on: windows-2025-vs2026
     timeout-minutes: 35
     env:
-      CANDIDATE_REVISION: 801055ff5510edceb2abfd899a24b91da790bc05
+      CANDIDATE_REVISION: ${{ inputs.candidate_revision }}
+      GIT_LFS_SKIP_SMUDGE: '1'
     steps:
       - uses: actions/checkout@v6
         with:
@@ -17,8 +25,8 @@ jobs:
           fetch-depth: 0
       - uses: actions/download-artifact@v8
         with:
-          name: dayz-candidate-47166787995
-          run-id: 47166787995
+          name: dayz-candidate-${{ inputs.candidate_run_id }}
+          run-id: ${{ inputs.candidate_run_id }}
           github-token: ${{ github.token }}
           path: candidate
       - name: Prepare DirectX prerequisites
@@ -49,6 +57,7 @@ jobs:
             break
           }
           $metadata = Get-Content candidate/candidate-metadata.json -Raw | ConvertFrom-Json
+          if ($env:CANDIDATE_REVISION -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid candidate revision.' }
           if ($metadata.candidateRevision -cne $env:CANDIDATE_REVISION -or $metadata.releaseTag -cne 'v0.1.0') {
             throw 'Wrong candidate version.'
           }
@@ -59,6 +68,9 @@ jobs:
               throw 'Candidate binary hash mismatch.'
             }
           }
+          Copy-Item -LiteralPath .github/scripts/smoke-lan-runtime.ps1 -Destination $env:RUNNER_TEMP
+          git checkout --detach $env:CANDIDATE_REVISION
+          if ($LASTEXITCODE -ne 0) { throw 'Could not check out the exact runtime sources.' }
           git lfs fetch --include='release-assets/client/**,release-assets/server/**' --exclude='' origin $env:CANDIDATE_REVISION
           if ($LASTEXITCODE -ne 0) { throw "Git LFS download failed for $env:CANDIDATE_REVISION with exit $LASTEXITCODE." }
           $sevenZip = (Get-Command 7z.exe).Source
@@ -86,7 +98,7 @@ jobs:
           }
       - name: Observe dedicated server startup and LAN client attempts
         shell: pwsh
-        run: .github/scripts/smoke-lan-runtime.ps1
+        run: '& (Join-Path $env:RUNNER_TEMP ''smoke-lan-runtime.ps1'')'
       - uses: actions/upload-artifact@v7
         if: always()
         with:

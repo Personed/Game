@@ -5,8 +5,8 @@ New-Item -ItemType Directory -Path $evidence -Force | Out-Null
 $serverRoot = Join-Path $work 'server'
 $clientRoot = Join-Path $work 'client'
 $port = 2302
-$serverArgs = "-config=serverDZ.cfg -ip=127.0.0.1 -port=$port"
-$clientArgs = "-window -nosplash -nosound -nopause -connect=127.0.0.1 -port=$port -name=LANSmoke"
+$serverArgs = "-config=serverDZ.cfg -ip=127.0.0.1 -port=$port -showscripterrors"
+$clientArgs = "-window -nosplash -nosound -nopause -connect=127.0.0.1 -port=$port -name=LANSmoke -showscripterrors"
 $server = $null
 $client = $null
 $storage = $null
