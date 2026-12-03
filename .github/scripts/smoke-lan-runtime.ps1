@@ -1,7 +1,7 @@
 $ErrorActionPreference = 'Stop'
 $work = Join-Path $env:RUNNER_TEMP 'dayz-lan-smoke'
 $evidence = Join-Path $work 'evidence'
-New-Item -ItemType Directory -Path $evidence | Out-Null
+New-Item -ItemType Directory -Path $evidence -Force | Out-Null
 $serverRoot = Join-Path $work 'server'
 $clientRoot = Join-Path $work 'client'
 $port = 2302
