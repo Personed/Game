@@ -8,6 +8,9 @@ on:
       candidate_revision:
         required: true
         type: string
+      trace_player_entry:
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read
@@ -98,7 +101,22 @@ jobs:
           }
       - name: Observe dedicated server startup and LAN client attempts
         shell: pwsh
-        run: '& (Join-Path $env:RUNNER_TEMP ''smoke-lan-runtime.ps1'')'
+        env:
+          TRACE_PLAYER_ENTRY: ${{ inputs.trace_player_entry }}
+        run: |
+          if ($env:TRACE_PLAYER_ENTRY -ceq 'true') {
+            $missionPath = Join-Path $env:RUNNER_TEMP 'dayz-lan-smoke/server/MPMissions/dayz_Auto.ChernarusPlus/init.sqf'
+            $mission = Get-Content -LiteralPath $missionPath -Raw
+            $probe = @'
+          if (isServer) then {
+            diag_log format ["LAN PROBE load handler nil=%1; player script bytes=%2", isNil "dbLoadPlayer", count toArray (loadFile "\dz\server\scripts\functions\dbLoadPlayer.sqf")];
+            onPlayerConnecting { diag_log format ["LAN PROBE onPlayerConnecting id=%1 name=%2", _id, _name]; };
+          };
+          '@
+            if (-not $mission.Contains('call dbLoadPlayer;')) { throw 'Could not place the mission diagnostics.' }
+            Set-Content -LiteralPath $missionPath -Value ($mission.Replace('call dbLoadPlayer;', "call dbLoadPlayer;`n$probe")) -NoNewline
+          }
+          & (Join-Path $env:RUNNER_TEMP 'smoke-lan-runtime.ps1')
       - uses: actions/upload-artifact@v7
         if: always()
         with:
