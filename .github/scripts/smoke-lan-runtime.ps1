@@ -17,6 +17,7 @@ $result = [ordered]@{
   clientPath = $clientRoot
   serverCommand = "DayZServer.exe $serverArgs"
   clientCommand = "DayZ.exe $clientArgs"
+  shaderCommand = 'DayZ.exe -window -nosplash -nosound -generateshaders'
   attempts = @()
 }
 $config = Join-Path $serverRoot 'serverDZ.cfg'
@@ -51,6 +52,18 @@ try {
   } until ($bound -or (Get-Date) -ge $deadline)
   if (-not $bound) { throw 'Dedicated server did not bind the LAN port.' }
   $result.serverEndpoint = @($bound | ForEach-Object { "$($_.LocalAddress):$($_.LocalPort)" })
+
+  $client = Start-Process (Join-Path $clientRoot 'DayZ.exe') -WorkingDirectory $clientRoot -ArgumentList '-window -nosplash -nosound -generateshaders' -PassThru
+  $client.WaitForExit(300000) | Out-Null
+  $client.Refresh()
+  $result.shaderExit = if ($client.HasExited) { $client.ExitCode }
+  $result.shaderFiles = @(Get-ChildItem (Join-Path $clientRoot 'bin') -File -Filter '*.shdc' |
+    Select-Object Name, Length)
+  if (-not $client.HasExited) { Save-Desktop 'shader-generation' }
+  if (-not $client.HasExited -or $client.ExitCode -ne 0 -or $result.shaderFiles.Count -lt 3) {
+    throw 'The client did not finish generating all startup shader caches.'
+  }
+  $client = $null
 
   foreach ($attempt in 1..2) {
     $client = Start-Process (Join-Path $clientRoot 'DayZ.exe') -WorkingDirectory $clientRoot -ArgumentList $clientArgs -PassThru
