@@ -9,6 +9,7 @@ $serverArgs = "-config=serverDZ.cfg -ip=127.0.0.1 -port=$port"
 $clientArgs = "-window -nosplash -nosound -nopause -connect=127.0.0.1 -port=$port -name=LANSmoke"
 $server = $null
 $client = $null
+$storage = $null
 $result = [ordered]@{
   os = (Get-CimInstance Win32_OperatingSystem).Caption
   arch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
@@ -18,6 +19,7 @@ $result = [ordered]@{
   serverCommand = "DayZServer.exe $serverArgs"
   clientCommand = "DayZ.exe $clientArgs"
   shaderCommand = 'DayZ.exe -window -nosplash -nosound -generateshaders'
+  storageCommand = 'powershell.exe -NoProfile -File DayZLocalPersistence.ps1 -Root <server extract>'
   attempts = @()
 }
 $config = Join-Path $serverRoot 'serverDZ.cfg'
@@ -41,6 +43,20 @@ function Save-Desktop([string]$Name) {
 }
 
 try {
+  $storageOut = Join-Path $evidence 'persistence.stdout.log'
+  $storageErr = Join-Path $evidence 'persistence.stderr.log'
+  $storage = Start-Process powershell.exe -WorkingDirectory $serverRoot -ArgumentList "-NoProfile -File DayZLocalPersistence.ps1 -Root `"$serverRoot`"" -RedirectStandardOutput $storageOut -RedirectStandardError $storageErr -PassThru
+  $ready = $false
+  $deadline = (Get-Date).AddSeconds(30)
+  do {
+    if ($storage.HasExited) { throw "Local persistence exited with code $($storage.ExitCode)." }
+    try {
+      $health = Invoke-RestMethod -Uri 'http://127.0.0.1:28100/health' -TimeoutSec 2
+      $ready = $health.status -ceq 'ready'
+    } catch { Start-Sleep -Seconds 1 }
+  } until ($ready -or (Get-Date) -ge $deadline)
+  if (-not $ready) { throw 'Local persistence did not report ready on loopback.' }
+  $result.persistenceReady = $true
   $server = Start-Process (Join-Path $serverRoot 'DayZServer.exe') -WorkingDirectory $serverRoot -ArgumentList $serverArgs -PassThru
   $deadline = (Get-Date).AddSeconds(90)
   do {
@@ -67,7 +83,7 @@ try {
 
   foreach ($attempt in 1..2) {
     $client = Start-Process (Join-Path $clientRoot 'DayZ.exe') -WorkingDirectory $clientRoot -ArgumentList $clientArgs -PassThru
-    $deadline = (Get-Date).AddSeconds(40)
+    $deadline = (Get-Date).AddSeconds(110)
     do {
       Start-Sleep -Seconds 2
       $client.Refresh()
@@ -80,9 +96,14 @@ try {
       windowTitle = if (-not $client.HasExited) { $client.MainWindowTitle }
       serverExited = $server.HasExited
     }
-    if (-not $client.HasExited) { Save-Desktop "attempt-$attempt" }
-    if (-not $client.HasExited) { Stop-Process -Id $client.Id; Wait-Process -Id $client.Id -Timeout 10 -ErrorAction SilentlyContinue }
+    if (-not $client.HasExited) {
+      Save-Desktop "attempt-$attempt"
+      $null = $client.CloseMainWindow()
+      $result.attempts[-1].closedGracefully = $client.WaitForExit(12000)
+      if (-not $client.HasExited) { Stop-Process -Id $client.Id; Wait-Process -Id $client.Id -Timeout 10 -ErrorAction SilentlyContinue }
+    }
     $client = $null
+    if ($attempt -eq 1) { Start-Sleep -Seconds 25 }
   }
 }
 finally {
@@ -91,13 +112,18 @@ finally {
     Stop-Process -Id $server.Id
     Wait-Process -Id $server.Id -Timeout 10 -ErrorAction SilentlyContinue
   }
+  if ($storage -and -not $storage.HasExited) {
+    Stop-Process -Id $storage.Id
+    Wait-Process -Id $storage.Id -Timeout 10 -ErrorAction SilentlyContinue
+  }
   $result.serverStopped = -not $server -or -not (Get-Process -Id $server.Id -ErrorAction SilentlyContinue)
   $result.configPreserved = (Get-FileHash $config).Hash -ceq $configHash
+  $result.persistedFiles = @(Get-ChildItem -Path (Join-Path $serverRoot '!ConfigServer/PlayerSaves'), (Join-Path $serverRoot 'storage_1') -Recurse -File -ErrorAction SilentlyContinue | Select-Object Name, Length)
   $result | ConvertTo-Json -Depth 5 | Tee-Object -FilePath (Join-Path $evidence 'observations.json')
   foreach ($root in @($serverRoot, $clientRoot, $env:LOCALAPPDATA)) {
     if (-not $root) { continue }
-    Get-ChildItem -LiteralPath $root -Include '*.rpt', 'server-console.log' -File -Recurse -ErrorAction SilentlyContinue |
-      Where-Object { $_.Name -match 'dayz|server-console' } | ForEach-Object {
+    Get-ChildItem -LiteralPath $root -Include '*.rpt', 'server-console.log', 'LocalPersistence.log' -File -Recurse -ErrorAction SilentlyContinue |
+      Where-Object { $_.Name -match 'dayz|server-console|LocalPersistence' } | ForEach-Object {
         Copy-Item -LiteralPath $_.FullName -Destination $evidence -Force
         Get-Content -LiteralPath $_.FullName -Tail 35
       }
