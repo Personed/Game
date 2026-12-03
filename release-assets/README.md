@@ -8,8 +8,7 @@ as GitHub Release attachments.
 ## Runtime contract
 
 - Client: x64 `DayZ.exe`, `Addons/`, `dta/`, `Keys/dayz.bikey`, and
-  Direct3D 11 shader sources in `bin/ShaderSources_4_0/`. The client writes
-  generated shader caches under its local profile. Install Microsoft's
+  Direct3D 11 shader sources in `bin/ShaderSources_4_0/`. Install Microsoft's
   DirectX End-User Runtimes (June 2010) for the D3DX11 and audio DLLs.
 - Server: x64 `DayZServer.exe`, `Addons/`, `dta/`, `Keys/dayz.bikey`,
   `MPMissions/dayz_Auto.ChernarusPlus/`, and root `serverDZ.cfg`. The server
@@ -34,6 +33,21 @@ the public `Keys/dayz.bikey` whose SHA-256 is
 `C1B027CCCC9136767AC11E66AEDB347030CAEB444502BF5CC300F17D7C544B22`.
 Server startup selects the root config with `-config=serverDZ.cfg`;
 `config/config.vdf` is not a server configuration file.
+
+Run `DayZ.exe -generateshaders` from the extracted client directory on the
+first launch and after updating the client executable. Wait for the process
+to finish and verify that `bin/` contains the three `Shaders_*_DX11.shdc` files.
+The generated files use the extracted client directory, which must be writable.
+
+From the extracted server directory, start the bundled persistence service in
+one PowerShell window and wait for `http://127.0.0.1:28100/health` to report
+`ready`. Keep that window open and start the dedicated server in another.
+
+```powershell
+powershell.exe -NoProfile -File .\DayZLocalPersistence.ps1 -Root $PWD.Path
+# In a second PowerShell window in the server directory
+.\DayZServer.exe -config=serverDZ.cfg -port=2302
+```
 
 ## Candidate and local packaging
 

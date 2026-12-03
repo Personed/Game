@@ -338,6 +338,11 @@ jobs:
           Client: Retail x64. Dedicated server: Retail Server x64.
           Private/LAN builds with Steam account authentication and BattlEye disabled.
 
+          Install the Microsoft DirectX End-User Runtimes (June 2010).
+          From the writable client directory, run DayZ.exe -generateshaders before first launch.
+          From the server directory, start DayZLocalPersistence.ps1 with -Root pointing to that directory.
+          Wait for http://127.0.0.1:28100/health to report ready, then start DayZServer.exe -config=serverDZ.cfg.
+
           Each package is split into numbered ZIP parts. Download every part
           into one folder and extract from the `.zip.001` file with 7-Zip.
           "@
