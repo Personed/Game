@@ -53,8 +53,18 @@ jobs:
         shell: pwsh
         run: |
           foreach ($configuration in @('Retail', 'Retail Server')) {
-            msbuild Game.sln -m -t:Build "-p:Configuration=$configuration" -p:Platform=x64
-            if ($LASTEXITCODE -ne 0) { throw "$configuration build failed ($LASTEXITCODE)" }
+            $errorLog = Join-Path $env:RUNNER_TEMP 'msbuild-errors.log'
+            Write-Host "Building $configuration (x64)"
+            msbuild Game.sln -m -t:Build "-p:Configuration=$configuration" -p:Platform=x64 -fl "-flp:LogFile=$errorLog;ErrorsOnly"
+            $exitCode = $LASTEXITCODE
+            if ($exitCode -ne 0) {
+              if (Test-Path -LiteralPath $errorLog) {
+                Get-Content -LiteralPath $errorLog |
+                  Where-Object { $_ -match '\berror\s+\w+\s*:' } | Select-Object -Unique -First 20 |
+                  ForEach-Object { Write-Host "::error title=MSBuild $configuration::$($_.Replace('%', '%25'))" }
+              }
+              throw "$configuration build failed ($exitCode)"
+            }
           }
 
       - name: Collect candidate binaries
