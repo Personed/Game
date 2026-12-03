@@ -2,6 +2,8 @@ setTimeForScripts 90;
 
 call compile preprocessFileLineNumbers "\dz\modulesDayZ\init.sqf";
 
+if (isServer) then { dbLoadHost; };
+
 DZ_MP_CONNECT = true;
 DZ_MAX_ZOMBIES = 500;
 
