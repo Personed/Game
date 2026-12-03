@@ -1,8 +1,9 @@
 # Private release assets
 
-The release uses two independent runtime trees: `client/` and `server/`. There
-is no shared/common overlay. Keep the large runtime files in Git LFS under the
-matching role directory.
+The release uses the tracked runtime trees under `release-assets/client/` and
+`release-assets/server/`. The workflow fetches the large runtime files from
+Git LFS for the release tag. The final ZIP parts and checksums are published
+as GitHub Release attachments.
 
 ## Runtime contract
 
@@ -23,6 +24,11 @@ msbuild Game.sln -m -p:Configuration=Retail -p:Platform=x64
 msbuild Game.sln -m "-p:Configuration=Retail Server" -p:Platform=x64
 ```
 
+The outputs are under `build/port-x64/dist/client/` and
+`build/port-x64/dist/server/`. Both configurations use `DAYZ_PRIVATE_SERVER`
+for private/LAN play and ship with Steam account authentication and BattlEye
+disabled. The packager rejects Steam and BattlEye runtime files.
+
 Every PBO must have its matching `.pbo.dayz.bisign`. Both trees must contain
 the public `Keys/dayz.bikey` whose SHA-256 is
 `C1B027CCCC9136767AC11E66AEDB347030CAEB444502BF5CC300F17D7C544B22`.
@@ -31,17 +37,21 @@ Server startup selects the root config with `-config=serverDZ.cfg`;
 
 ## Candidate and local packaging
 
-Run the `Build and Release` workflow with **Run workflow** to build both
-targets and create the untagged `dayz-candidate-<run ID>` artifact (kept for 30
-days). Download and extract that artifact; it contains `client/`,
-`server/`, and `candidate-metadata.json`, but not the large LFS runtime
-payload. From a clean worktree checked out at `<candidate-revision>`, fetch the
-LFS objects into the local cache and package either role with the shared
-Windows PowerShell script:
+Run **Build and Release** manually from the branch to be tested and provide
+the exact destination version. Use `v1.2.3` for a stable release or
+`v1.2.3-alpha.1`, `v1.2.3-beta.1`, or `v1.2.3-rc.1` for a GitHub prerelease.
+The workflow builds both targets and stores `dayz-candidate-<run ID>` for 30
+days. Its `candidate-metadata.json` records the destination tag and the hashes
+of files in its `client/` and `server/` directories. The game build runs on
+manual version dispatch.
+
+Download the candidate artifact and check out its exact revision. Fetch the
+LFS objects into the local cache, then package either role with the shared script.
 
 ```powershell
-git lfs fetch --include='release-assets/client/**,release-assets/server/**' origin <candidate-revision>
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .github/scripts/package-release.ps1 `
+$candidateRevision = git rev-parse HEAD
+git lfs fetch --include='release-assets/client/**,release-assets/server/**' origin $candidateRevision
+pwsh -NoProfile -File .github/scripts/package-release.ps1 `
   -Role client `
   -BinaryDirectory .\candidate\client `
   -StageDirectory .\out\client `
@@ -51,10 +61,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .github/scripts/package-
 ```
 
 Use `-Role server`, `.\candidate\server`, and distinct output paths for the
-server. The script resolves LFS pointers from `.git/lfs/objects` without
-checking the payload out and requires hardlinks into the stage directory. Put
-the stage directory on the same volume as the checkout/LFS cache so the full
-payload is not copied. The script prints the content-manifest SHA-256. Extract
+server. The packager reads Git LFS objects directly from the local cache and
+stages files with hardlinks. Keep the checkout, LFS cache, stage and candidate binaries on
+the same volume. The script prints the content-manifest SHA-256. Extract
 each generated split archive from its `.zip.001` file into a separate clean
 test directory and run the compatibility test there, not in the staging
 directory. The manifest uses sorted UTF-8/LF rows of
@@ -72,15 +81,17 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .github/scripts/test-pac
 
 ## Release and extraction
 
-The tag workflow promotes the exact candidate binaries that were tested and
-packages the role-specific LFS assets. Each package release includes numbered
+Commit the completed `COMPATIBILITY-TESTED.md` as the only change after the
+candidate commit, and point the planned tag at that evidence commit. The tag
+workflow promotes the exact tested binaries and checks the packaged content
+hashes against the report before publishing. Suffix versions are marked as
+prereleases in GitHub and do not replace the latest stable release. Both
+channels use the same compatibility check. Each package includes numbered
 split ZIP parts, its content manifest, and a SHA-256 checksum file for every
 part. Download all parts for a role into one directory, verify them against
 the checksum file, then use 7-Zip to extract from that role's `.zip.001` file.
 Keep all numbered parts together; concatenating them is not required.
 
-These builds are for private/LAN use only. Steam identity/runtime integration
-and BattlEye anti-cheat are disabled, no account authentication exists, and
-there is no anti-cheat enforcement. Do not expose the server as a public or
-trusted service. A successful compatibility report is an operator-attested
-record, not automated proof.
+A successful compatibility report is an operator-attested record. During the
+test, verify that both executables start without Steam or BattlEye services and
+that the client can join and reconnect to the dedicated server over LAN.

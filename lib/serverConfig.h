@@ -1,6 +1,11 @@
 // Configuration parameters for super release
+#if defined(DAYZ_PRIVATE_SERVER)
+#define _ENABLE_STEAM 0
+#define _ENABLE_STEAM_IDENTITY 0
+#else
 #define _ENABLE_STEAM 1
 #define _ENABLE_STEAM_IDENTITY 1
+#endif
 #define _VERIFY_KEY								0
 #define _VERIFY_CLIENT_KEY  			0  // server is checking the CD key of clients on GameSpy
 #define _VERIFY_BLACKLIST					0

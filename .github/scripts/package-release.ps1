@@ -134,7 +134,8 @@ function Assert-Package([string]$Stage) {
   if (-not $files) { throw 'The staged package is empty.' }
   foreach ($file in $files) {
     $relative = $file.FullName.Substring($Stage.TrimEnd('\', '/').Length).TrimStart('\', '/')
-    if ($relative -match '(?i)battleye|steam_api(?:64)?\.dll|steamclient(?:64)?\.dll|steam_appid\.txt') {
+    if ($relative -match '(?i)battleye' -or
+        $file.Name -match '(?i)^(?:steam_api(?:64)?(?:_real|_compat)?\.dll|steamclient(?:64)?\.dll|steam_appid\.txt|be(?:client|server)(?:_x64)?\.dll)$') {
       throw "Prohibited Steam/BattlEye package content: $relative"
     }
     if ($file.Name -match '(?i)^d3d(?:x)?1[01](?:_[0-9]+)?\.dll$|^dxgi\.dll$') {
@@ -379,7 +380,7 @@ try {
     if ($archiveParent) { New-Item -ItemType Directory -Path $archiveParent -Force | Out-Null }
     Push-Location $StageDirectory
     try {
-      & $SevenZipPath a -tzip -mx=1 -mmt=on "-v${VolumeSizeBytes}b" $ArchivePath '.\*' | Out-Host
+      & $SevenZipPath a -tzip -mx=1 -mmt=on "-v${VolumeSizeBytes}b" $ArchivePath '*' | Out-Host
       if ($LASTEXITCODE -ne 0) { throw "7-Zip archive creation failed: $LASTEXITCODE" }
     }
     finally {

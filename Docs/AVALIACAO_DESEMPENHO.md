@@ -6,6 +6,8 @@
 
 ## Prioridades
 
+Para o fluxo de release atual, siga o [plano de desempenho do cliente DX11 e do servidor x64](superpowers/plans/2026-11-21-desempenho-cliente-servidor-rust.md). As análises de DX9 abaixo são da base histórica.
+
 | Prioridade | Trabalho | Efeito a medir | Esforço relativo |
 | --- | --- | --- | --- |
 | P0 | Reproduzir o build e criar a linha de base do cliente DX9 e do servidor | Comparações repetíveis de tempo por quadro, CPU, memória e I/O | Médio, condicionado aos insumos |

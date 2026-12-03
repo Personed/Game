@@ -6,7 +6,7 @@
 
 **Arquitetura.** Medir a referência, validar a otimização de filas já presente no workspace e tratar as esperas do cliente e os custos do servidor em mudanças independentes. Integrar Rust por ABI C em módulos pequenos onde o perfil e a comparação com C++ justificarem a troca. O C++ continua controlando estado do motor, I/O, rede, dispositivo gráfico e ciclo de vida dos buffers.
 
-**Tecnologias.** C++ legado, Direct3D 9, Visual Studio 2026 com MSVC `v145`, Windows SDK `10.0.26100.0`, alvo x64, PerfLog e WPR/WPA. O workflow oficial compila `Retail` e `Retail Server` em `windows-2025-vs2026`. Makefiles Linux e Rust i686 são verificações suplementares; Rust será qualificado primeiro para `x86_64-pc-windows-msvc` antes de qualquer integração ao jogo.
+**Tecnologias.** C++ legado, Direct3D 11 no cliente, Visual Studio 2026 com MSVC `v145`, Windows SDK `10.0.26100.0`, alvo x64, PerfLog e WPR/WPA. O workflow oficial compila `Retail` e `Retail Server` em `windows-2025-vs2026`. Makefiles Linux e Rust i686 são verificações suplementares. A primeira qualificação de Rust para o jogo é em `x86_64-pc-windows-msvc`.
 
 **Especificação.** [Avaliação de desempenho](../../AVALIACAO_DESEMPENHO.md). Esta execução parte de `50fa2a66609e3508d66a0f679f8dd7eb6e03ef86`, commit que já contém a migração de build x64/VS2026. A referência anterior `5216ad1f` permanece identificada como snapshot histórico na avaliação. As mudanças de filas do cliente e do servidor aguardam replay e medição em runtime.
 
@@ -22,6 +22,19 @@
 | R2/R3/R4/E1 | Pendentes | Dependem de corpus, perfil, build e runtime qualificados por plataforma. |
 
 Nenhuma funcionalidade do jogo foi removida. O crate Rust continua isolado e não foi escolhido como backend padrão.
+
+## Prioridade de entrega no jogo
+
+| Ordem | Alvo e mudança candidata | Critério de qualidade de vida e desempenho |
+| --- | --- | --- |
+| 1 | Cliente e servidor. Qualificar o codec PBO no caminho `QFBank::Read`. | Medir entrada no jogo, travessia com cache frio/quente, leitura de addons no servidor, p95/p99 e pico de RAM. Comparar com a variante C++ em memória e preservar conteúdo, erros e precedência de addons. |
+| 2 | Cliente DX11. Reduzir espera por mipmaps e avaliar Rust na decodificação PAA/PAC. | Medir quadros longos, mipmaps atrasados, recargas e RAM em câmera rápida, óticas e Alt-Tab. Preservar imagem, pitch e formato. |
+| 3 | Servidor dedicado. Medir filas, seleção de replicação e A*; portar o núcleo de maior custo isolável. | Medir p95/p99 do tick, latência entre entrada e mundo jogável e reconexão sob carga. Preservar ordem de envio, dependências, desempates de rota e recuperação de estado. |
+
+Ferramentas de desenvolvimento e empacotamento ficam em uma trilha secundária.
+Use fixtures, corpus e comparadores pequenos para validar o componente que vai
+ao jogo. Libere cada mudança aprovada primeiro em [pré-release](../../../release-assets/README.md#candidate-and-local-packaging)
+e revalide os cenários antes de habilitá-la por padrão em uma versão estável.
 
 ## Restrições globais
 
@@ -46,7 +59,7 @@ Nenhuma funcionalidade do jogo foi removida. O crate Rust continua isolado e nã
 | --- | --- | --- |
 | Fundação | F1 build, F2 captura de referência | Insumos da distribuição e ambientes de execução |
 | Servidor | S1 filas, S2 replicação, S3 simulação | F2 para validar ganhos. S2 usa a referência validada de S1 |
-| Cliente | C1 esperas DX9, C2 streaming e VRAM, C3 renderização e consumo | F2. C2 e C3 usam a atribuição de tempo de C1 |
+| Cliente | C1 esperas DX11, C2 streaming e VRAM, C3 renderização e consumo | F2. C2 e C3 usam a atribuição de tempo de C1 |
 | Rust | R1 piloto PBO isolado, R2 integração, R3 texturas, R4 replicação/A*/visibilidade | R1 pode começar com corpus e compiladores em paralelo a F2. R2 requer R1 e F2. R3 e R4 requerem R2 qualificado no alvo ou uma qualificação ABI equivalente, além do perfil do módulo |
 | Entrega | E1 paridade, adoção e reversão | Cada mudança aprovada individualmente |
 
@@ -68,6 +81,7 @@ As trilhas podem avançar em paralelo em cenários isolados. Se o build de uma p
 - [ ] Definir percurso urbano/rural, giro rápido, inventário, mira, chuva/noite e Alt-Tab. Rodar com cache frio e quente em séries separadas. Fixar câmera ou percurso quando possível, resolução, qualidade, driver, VSync e teto de FPS.
 - [ ] Definir servidor vazio, população intermediária e próxima da capacidade, com entidades e carga equivalentes entre revisões. Incluir entrada em rajada, reconexão, gravação e sessão prolongada para memória.
 - [ ] Capturar cliente com PerfLog/WPR, usando GPUView se precisar separar espera de driver e atividade de GPU. No servidor Linux usar temporização de tick do motor e CPU do processo com `perf stat`, com perfil amostrado quando disponível. Separar CPU ativa de tempo de parede.
+- [ ] Usar PerfLog em um build de medição com a instrumentação habilitada. `Retail` e `Retail Server` usam `_SUPER_RELEASE`, que desabilita PerfLog por padrão. Repetir a comparação de ponta a ponta com os executáveis de publicação e captura externa.
 - [ ] Coletar pelo menos cinco pares intercalados por cenário para decisões iniciais, aumentando a amostra se o efeito ficar perto da variação. Registrar p50/p95/p99 e contagem de quadros acima de 33,3 e 50 ms. No dedicado, registrar CPU por tick e por segundo, p50/p95/p99 de tick, profundidade de fila, atraso de envio e pico de memória. Medir RAM privada no Windows ou RSS no Linux, e registrar VRAM e I/O quando relevantes.
 - [ ] Fixar tolerâncias de regressão a partir da dispersão da referência, antes de avaliar cada candidata. Aceitar ganho quando a métrica alvo melhorar além da variação normal e a matriz de paridade e limites passar. Para nichos, registrar a carga em que há ganho e a frequência desse cenário. Usar captura pouco instrumentada para confirmar o resultado.
 
@@ -99,24 +113,25 @@ As trilhas podem avançar em paralelo em cenários isolados. Se o build de uma p
 
 ## C1. Localizar e reduzir esperas do cliente
 
-**Arquivos.** `lib/d3d9/engdd9.cpp`, `lib/d3d9/postProcess.cpp`, `lib/d3d9/txtD3D9.cpp`.
+**Arquivos.** `lib/d3d11/engdd11.cpp`, `lib/d3d11/postProcessDX11.cpp`, `lib/d3d11/txtD3D11.cpp`.
 
-- [ ] Correlacionar quadros longos com `ppQWt`, `drwVi`, o escopo interno `drwVF`, `txMLo`, `texLd` e a linha do tempo de CPU, GPU e disco. Tratar `drwVF` como parte de `drwVi` na soma. Registrar o valor real de `GPU_MaxFramesAhead`; o default 1000 não aciona a repetição forçada com oito posições.
+- [ ] Correlacionar quadros longos com `ppQWt`, `drwVi`, o escopo interno `drwVF`, `txMLo`, `texLd` e a linha do tempo de CPU, GPU e disco. Tratar `drwVF` como parte de `drwVi` na soma. Registrar o valor efetivo de `GPU_MaxFramesAhead` e a ocupação da fila de consultas.
 - [ ] Se consultas dominarem, comparar coleta de resultados prontos preservando último resultado válido, reset e limite de latência configurado. Se a segunda espera do worker dominar, medir o motivo das solicitações tardias e separar tempo de despacho, execução e espera antes de testar reagendamento.
 - [ ] Rodar cenas com exposição variável, óticas, mudança rápida de câmera, Alt-Tab, reset do dispositivo e apresentação fora do fluxo normal. Validar imagem, tempo de quadro e atraso de entrada. Se I/O, conversão ou upload dominarem, encaminhar os dados a C2, C3 ou R3 conforme o componente identificado.
 
 ## C2. Reduzir cópias, recargas e pressão de memória
 
-**Arquivos.** `lib/d3d9/engdd9.cpp` (`InitDXGIInfo`, `Clip32B`), `lib/d3d9/txtD3D9.cpp`, `lib/pactext.cpp`, `El/QStream/qbStream.cpp`, `El/FileServer/fileServer.cpp`.
+**Arquivos.** `lib/d3d11/engdd11.cpp` (`InitDXGI`, `Clip32B`), `lib/d3d11/txtD3D11.cpp`, `lib/pactext.cpp`, `El/QStream/qbStream.cpp`, `El/FileServer/fileServer.cpp`.
 
 - [ ] Contar descartes seguidos de recarga, bytes por upload, RAM temporária e I/O urgente. Para PBO, contar pedidos de fatia, bytes lidos e decodificações repetidas. Separar custo do cache e do codec.
-- [ ] Quando houver pressão comprovada, ampliar primeiro a contabilidade interna de capacidade e somas para 64 bits. Qualificar a conversão para APIs legadas e comparar orçamento observado do driver e capacidade física. Avaliar `IDXGIAdapter3` apenas nos alvos compatíveis, com a consulta DX9 disponível.
+- [ ] Na captura do caminho PBO comprimido, usar `qfPBO` para o tempo total, `qfPIn` para a leitura da entrada e `ssDec` para a descompressão. Comparar `ssDec` apenas dentro de `qfPBO` para rastrear este caminho específico.
+- [ ] Quando houver pressão comprovada, ampliar primeiro a contabilidade interna de capacidade e somas para 64 bits. Qualificar a conversão para APIs legadas e comparar orçamento observado do driver e capacidade física. Avaliar `IDXGIAdapter3` onde houver suporte, mantendo a consulta DXGI atual como fallback.
 - [ ] Comparar buffers temporários limitados por worker e consolidação de leituras idênticas em revisões distintas. Verificar offsets, precedência de addons, variantes do arquivo, urgências e cancelamento. Medir RAM retida, latência e picos em percurso frio, quente e sessão longa.
 - [ ] Aceitar ajustes de residência com redução de recargas ou quadros longos, mantendo qualidade e orçamento observado. Encaminhar conversão de mip a R3 quando o perfil indicar custo de CPU na decodificação.
 
 ## C3. Reduzir custos de renderização e ociosidade
 
-**Arquivos.** `lib/main.cpp`, `lib/scene.cpp`, `lib/d3d9/engdd9.cpp`, `lib/d3d9/ShaderCompileCache.cpp`, `lib/d3d9/postProcess.cpp`.
+**Arquivos.** `lib/main.cpp`, `lib/scene.cpp`, `lib/d3d11/engdd11.cpp`, `lib/d3d11/ShaderCompileCacheDX11.cpp`, `lib/d3d11/postProcessDX11.cpp`.
 
 - [ ] Ordenar por custo medido a compilação de shaders, submissão de comandos, cópias/resolve e render targets. Comparar cache ou reaproveitamento de recursos compatíveis pelo maior custo. Verificar ordem de transparência, estado do dispositivo, óticas, pós-processamento e reset.
 - [ ] Medir menu e segundo plano antes de experimentar teto configurável por contexto. Preservar o padrão da distribuição e a cadência de entrada, áudio e rede em `SleepWithUpdate`. Comparar consumo com FPS equivalente e, separadamente, o efeito do teto opcional.
@@ -124,7 +139,7 @@ As trilhas podem avançar em paralelo em cenários isolados. Se o build de uma p
 
 ## R1. Construir o piloto PBO isolado
 
-**Arquivos.** Criar `rust/rust-toolchain.toml`, `rust/Cargo.toml`, `rust/Cargo.lock`, `rust/pbo_codec/src/lib.rs`, `rust/pbo_codec/tests/parity.rs`, `rust/pbo_codec/tests/abi_smoke.cpp` e `rust/pbo_codec/include/dayz_pbo_codec.h`. Criar o comparador fora do executável em `tools/pbo-codec-bench/`. Referências legadas em `El/QStream/ssCompress.cpp`, `El/QStream/qStream.hpp`, `El/QStream/qbStream.cpp` e `CheckBank/CheckBank.cpp`.
+**Arquivos.** O piloto e seus testes estão em `rust/pbo_codec/`. Usar um comparador de teste com as três variantes do codec e corpus autorizado. Os caminhos de produção são `El/QStream/ssCompress.cpp`, `El/QStream/qStream.hpp` e `El/QStream/qbStream.cpp`.
 
 **Interface proposta.** Exportar `uint32_t dayz_pbo_abi_version(void)`, inicialmente com retorno 1, e `int32_t dayz_pbo_decode_v1(const uint8_t *src, size_t src_len, uint8_t *dst, size_t dst_len)`. A função escreve exatamente `dst_len` bytes quando retorna 0. Os buffers pertencem ao chamador, são válidos durante a chamada e não se sobrepõem. Comprimentos zero podem ter ponteiro nulo. A função só lê a entrada e só escreve na região de saída. Códigos propostos: 0 sucesso, 1 argumento inválido, 2 entrada truncada, 3 expansão além do destino, 4 checksum divergente e 5 falha interna. O chamador descarta a saída em qualquer erro. A integração qualifica os casos de entrada e saída de comprimento zero contra o comportamento legado.
 
@@ -146,7 +161,7 @@ As trilhas podem avançar em paralelo em cenários isolados. Se o build de uma p
 
 ## R3. Piloto Rust para mipmaps PAA/PAC
 
-**Arquivos.** `lib/pactext.cpp`, `lib/d3d9/txtD3D9.cpp`, `El/LZO/`. Após confirmar a variante selecionada, criar `rust/texture_codec/` e um comparador de mipmaps fora do motor.
+**Arquivos.** `lib/pactext.cpp`, `lib/d3d11/txtD3D11.cpp`, `El/LZO/`. Após confirmar a variante selecionada, criar `rust/texture_codec/` com testes de paridade de mipmaps.
 
 - [ ] Selecionar a variante PAA ou PAC que explique a maior parcela combinada de `pacLZ` ou `pacD*` nos quadros longos. Registrar suporte de formato e pitch da variante, chave de seleção e referência C/C++ correspondente, inclusive LZO direto do stream quando aplicável.
 - [ ] Definir interface C por mip completo com entrada e saída, comprimentos, formato, largura, altura e bytes por linha. Especificar unidades, valores de formato e limites a partir de `PacLevelMem` antes de congelar a ABI. O motor fornece o destino e coordena I/O, mip selecionado, upload e dispositivo.

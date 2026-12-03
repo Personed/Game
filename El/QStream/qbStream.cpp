@@ -1294,13 +1294,17 @@ Ref<IFileBuffer> QFBank::Read( const char *name, QFileSize offset, QFileSize siz
 
   if( info.compressedMagic==CompMagic ) // some compression
   {
+    PROFILE_SCOPE_EX(qfPBO,file);
     QIStrStream inBuf;
     // read compressed data into temporary buffer
     Ref<QIStreamBuffer> cData = new QIStreamBuffer(info.length);
 
     //Temp<char> cData(info.length);
-    Read(info.startOffset,cData->DataLock(0,info.length),info.length,name);
-    cData->DataUnlock(0,info.length);
+    {
+      PROFILE_SCOPE_EX(qfPIn,file);
+      Read(info.startOffset,cData->DataLock(0,info.length),info.length,name);
+      cData->DataUnlock(0,info.length);
+    }
     inBuf.init(cData);
     // uncompress
     Ref<FileBufferMemory> data=new FileBufferMemory(info.uncompressedSize);

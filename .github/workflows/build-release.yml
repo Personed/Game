@@ -2,18 +2,42 @@ name: Build and Release
 
 on:
   push:
-    branches: [main]
     tags: ["v*"]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Tag de destino (v1.2.3 ou v1.2.3-rc.1)"
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 jobs:
+  version:
+    if: github.event_name == 'push' || github.ref_type == 'branch'
+    runs-on: windows-2022
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - name: Validate release version
+        id: version
+        shell: pwsh
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+        run: |
+          $number = '(?:0|[1-9][0-9]*)'
+          $version = if ($env:GITHUB_EVENT_NAME -eq 'push') { $env:GITHUB_REF_NAME } else { $env:REQUESTED_VERSION }
+          if ($version -cnotmatch "\Av$number\.$number\.$number(?:-(?:alpha|beta|rc)\.[1-9][0-9]*)?\z") {
+            throw 'Use vMAJOR.MINOR.PATCH or append -alpha.N, -beta.N or -rc.N (N starts at 1).'
+          }
+          "tag=$version" >> $env:GITHUB_OUTPUT
+          "prerelease=$($version.Contains('-').ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+
   build:
-    if: ${{ ! startsWith(github.ref, 'refs/tags/') }}
+    if: github.event_name == 'workflow_dispatch'
+    needs: version
     runs-on: windows-2025-vs2026
     steps:
       - uses: actions/checkout@v6
@@ -37,8 +61,8 @@ jobs:
         shell: pwsh
         run: |
           $targets = @(
-            @{ Name = 'client'; Directory = 'build/port-x64/dist'; Executable = 'DayZ.exe' },
-            @{ Name = 'server'; Directory = 'build/port-x64/dist'; Executable = 'DayZServer.exe' }
+            @{ Name = 'client'; Directory = 'build/port-x64/dist/client'; Executable = 'DayZ.exe' },
+            @{ Name = 'server'; Directory = 'build/port-x64/dist/server'; Executable = 'DayZServer.exe' }
           )
 
           foreach ($target in $targets) {
@@ -56,8 +80,9 @@ jobs:
         run: pwsh -File .github/scripts/test-package-release.ps1
 
       - name: Write candidate metadata
-        if: github.event_name == 'workflow_dispatch'
         shell: pwsh
+        env:
+          RELEASE_TAG: ${{ needs.version.outputs.tag }}
         run: |
           $files = @()
           foreach ($role in @('client', 'server')) {
@@ -75,6 +100,7 @@ jobs:
             throw 'Candidate executable files are missing.'
           }
           $metadata = [ordered]@{
+            releaseTag = $env:RELEASE_TAG
             candidateRevision = (git rev-parse HEAD).Trim()
             candidateRunId = [string]$env:GITHUB_RUN_ID
             artifactName = "dayz-candidate-$env:GITHUB_RUN_ID"
@@ -83,8 +109,7 @@ jobs:
           $json = ConvertTo-Json -InputObject $metadata -Depth 5
           [System.IO.File]::WriteAllText((Join-Path $PWD 'out/candidate-metadata.json'), $json, [System.Text.UTF8Encoding]::new($false))
 
-      - name: Upload untagged test candidate
-        if: github.event_name == 'workflow_dispatch'
+      - name: Upload versioned test candidate
         uses: actions/upload-artifact@v7
         with:
           name: dayz-candidate-${{ github.run_id }}
@@ -94,6 +119,10 @@ jobs:
 
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    needs: version
+    concurrency:
+      group: release-${{ github.ref }}
+      cancel-in-progress: false
     runs-on: windows-2022
     permissions:
       contents: write
@@ -128,6 +157,7 @@ jobs:
             'Exact server command',
             'Exact client command',
             'Server config / mission',
+            'Private/LAN runtime outcome (Steam and BattlEye disabled)',
             'LAN join outcome',
             'Playable-world entry outcome',
             'Disconnect outcome',
@@ -185,6 +215,7 @@ jobs:
           CANDIDATE_RUN_ID: ${{ steps.tested.outputs.candidate_run_id }}
           CANDIDATE_REVISION: ${{ steps.tested.outputs.candidate_revision }}
           CANDIDATE_ARTIFACT_NAME: ${{ steps.tested.outputs.candidate_artifact_name }}
+          RELEASE_TAG: ${{ needs.version.outputs.tag }}
           CLIENT_EXECUTABLE_SHA256: ${{ steps.tested.outputs.client_executable_sha256 }}
           SERVER_EXECUTABLE_SHA256: ${{ steps.tested.outputs.server_executable_sha256 }}
         run: |
@@ -212,6 +243,9 @@ jobs:
               [string]$metadata.candidateRevision -ine $env:CANDIDATE_REVISION -or
               [string]$metadata.artifactName -cne $env:CANDIDATE_ARTIFACT_NAME) {
             throw 'Candidate metadata does not match the compatibility report.'
+          }
+          if ([string]$metadata.releaseTag -cne $env:RELEASE_TAG) {
+            throw 'The candidate was not built for this release tag.'
           }
 
           $actualFiles = @(Get-ChildItem -LiteralPath (Join-Path $PWD 'candidate') -File -Recurse |
@@ -271,6 +305,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CLIENT_MANIFEST_SHA256: ${{ steps.tested.outputs.client_manifest_sha256 }}
           SERVER_MANIFEST_SHA256: ${{ steps.tested.outputs.server_manifest_sha256 }}
+          RELEASE_TAG: ${{ needs.version.outputs.tag }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
         run: |
           $sevenZip = Get-Command '7z.exe' -ErrorAction SilentlyContinue
           if (-not $sevenZip) {
@@ -278,7 +314,9 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'Could not install 7-Zip.' }
             $sevenZip = Get-Command '7z.exe' -ErrorAction Stop
           }
-          $tag = $env:GITHUB_REF_NAME
+          $tag = $env:RELEASE_TAG
+          $channelOptions = @()
+          if ($env:PRERELEASE -ceq 'true') { $channelOptions = @('--prerelease', '--latest=false') }
           $outputRoot = Join-Path $env:RUNNER_TEMP 'dayz-release'
           $stageRoot = Join-Path $PWD '.release-stage'
           New-Item -ItemType Directory -Path $outputRoot -Force | Out-Null
@@ -287,9 +325,8 @@ jobs:
           $notes = @"
           Build: $tag
 
-          Client: Retail x64. Dedicated server: Retail Server x64. These
-          packages are for private/LAN use only. Steam and BattlEye are
-          disabled; there is no account authentication or anti-cheat protection.
+          Client: Retail x64. Dedicated server: Retail Server x64.
+          Private/LAN builds with Steam account authentication and BattlEye disabled.
 
           Each package is split into numbered ZIP parts. Download every part
           into one folder and extract from the `.zip.001` file with 7-Zip.
@@ -299,7 +336,7 @@ jobs:
           $expectedAssets = @()
 
           try {
-            gh release create $tag --draft --verify-tag --title "DayZ $tag" --notes-file $notesPath
+            gh release create $tag --draft --verify-tag --title "DayZ $tag" --notes-file $notesPath @channelOptions
             if ($LASTEXITCODE -ne 0) { throw "Could not create draft release: $LASTEXITCODE" }
             $releaseCreated = $true
 
@@ -364,9 +401,18 @@ jobs:
               Remove-Item -LiteralPath $manifest, $checksums -Force
             }
 
-            $releaseJson = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$tag"
+            $releaseUrl = gh release view $tag --json apiUrl --jq '.apiUrl'
+            $releasePrefix = [regex]::Escape("$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/releases/")
+            if ($LASTEXITCODE -ne 0 -or $releaseUrl -notmatch "\A$releasePrefix[0-9]+\z") {
+              throw 'Could not resolve the draft release API URL.'
+            }
+            $releaseJson = gh api $releaseUrl
             if ($LASTEXITCODE -ne 0) { throw 'Could not verify uploaded release assets.' }
             $release = $releaseJson | ConvertFrom-Json
+            if ($release.tag_name -cne $tag -or $release.draft -ne $true -or
+                $release.prerelease -ne ($env:PRERELEASE -ceq 'true')) {
+              throw 'The draft does not match the requested tag and release channel.'
+            }
             $actualAssets = @($release.assets | ForEach-Object {
               [pscustomobject]@{
                 name = [string]$_.name
@@ -388,7 +434,7 @@ jobs:
               }
             }
 
-            gh release edit $tag --draft=false
+            gh release edit $tag --draft=false @channelOptions
             if ($LASTEXITCODE -ne 0) { throw "Could not publish release: $LASTEXITCODE" }
             $releaseCreated = $false
           }

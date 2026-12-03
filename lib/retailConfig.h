@@ -1,7 +1,10 @@
-// Steam AppID 480 identity/authentication for the multiplayer test build.
-// Steam account authentication is enabled; paid-app ownership is not required.
+#if defined(DAYZ_PRIVATE_SERVER)
+#define _ENABLE_STEAM 0
+#define _ENABLE_STEAM_IDENTITY 0
+#else
 #define _ENABLE_STEAM 1
 #define _ENABLE_STEAM_IDENTITY 1
+#endif
 
 // Configuration parameters for Armed Assault super release
 #define _VERIFY_KEY								0
