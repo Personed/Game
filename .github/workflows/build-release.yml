@@ -14,6 +14,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           lfs: false
+          fetch-depth: 0
       - uses: actions/download-artifact@v8
         with:
           name: dayz-candidate-47166787995
@@ -42,6 +43,11 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          trap {
+            $message = $_.Exception.Message -replace 'https?://\S+', '[URL redacted]'
+            Write-Host "::error::$($message.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A'))"
+            break
+          }
           $metadata = Get-Content candidate/candidate-metadata.json -Raw | ConvertFrom-Json
           if ($metadata.candidateRevision -cne $env:CANDIDATE_REVISION -or $metadata.releaseTag -cne 'v0.1.0') {
             throw 'Wrong candidate version.'
@@ -54,7 +60,7 @@ jobs:
             }
           }
           git lfs fetch --include='release-assets/client/**,release-assets/server/**' --exclude='' origin $env:CANDIDATE_REVISION
-          if ($LASTEXITCODE -ne 0) { throw 'Git LFS download failed.' }
+          if ($LASTEXITCODE -ne 0) { throw "Git LFS download failed for $env:CANDIDATE_REVISION with exit $LASTEXITCODE." }
           $sevenZip = (Get-Command 7z.exe).Source
           $work = Join-Path $env:RUNNER_TEMP 'dayz-lan-smoke'
           New-Item -ItemType Directory -Path $work | Out-Null
@@ -66,7 +72,7 @@ jobs:
             $stage = Join-Path $work "$role-stage"
             $archive = Join-Path $work "$role.zip"
             $hash = & .github/scripts/package-release.ps1 -Role $role -BinaryDirectory "candidate/$role" -StageDirectory $stage -ManifestPath (Join-Path $work "$role.manifest") -ArchivePath $archive -ChecksumPath (Join-Path $work "$role.sha256") -SevenZipPath $sevenZip
-            if ($hash -cne $expected[$role]) { throw "Tested content manifest mismatch for $role." }
+            if ($hash -cne $expected[$role]) { throw "Tested content manifest mismatch for ${role}: expected $($expected[$role]), got $hash." }
             Remove-Item -LiteralPath $stage -Recurse -Force
           }
           Remove-Item -LiteralPath .git/lfs/objects -Recurse -Force
