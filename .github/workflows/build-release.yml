@@ -24,6 +24,19 @@ jobs:
         shell: pwsh
         run: pwsh -File .github/scripts/test-package-release.ps1
 
+      - name: Check the Steamworks x64 link input
+        shell: pwsh
+        run: |
+          $importLibrary = 'steam_api64.lib'
+          $checkoutMatch = Get-ChildItem -LiteralPath $PWD.Path -Recurse -File -Filter $importLibrary |
+            Select-Object -First 1
+          $searchPathMatch = $env:LIB -split ';' | Where-Object {
+            $_ -and (Test-Path -LiteralPath (Join-Path $_ $importLibrary) -PathType Leaf)
+          } | Select-Object -First 1
+          if (-not ($checkoutMatch -or $searchPathMatch)) {
+            throw "The Steamworks x64 import library $importLibrary is missing from the checkout and LIB directories."
+          }
+
       - uses: microsoft/setup-msbuild@v2
         with:
           vs-version: '[18.0,19.0)'
