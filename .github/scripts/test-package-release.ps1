@@ -200,6 +200,21 @@ try {
     [System.IO.File]::WriteAllBytes($signature, $signatureBytes)
   }
 
+  $orphanSignature = Join-Path $fixture 'release-assets\server\Addons\orphan.pbo.dayz.bisign'
+  [System.IO.File]::WriteAllBytes($orphanSignature, (New-Object byte[] 32))
+  $negativeArguments.StageDirectory = Join-Path $fixture 'stage\orphan-signature'
+  $negativeArguments.ManifestPath = Join-Path $fixture 'manifests\orphan-signature.txt'
+  try {
+    & $packager @negativeArguments | Out-Null
+    throw 'The packager accepted a signature with no matching PBO.'
+  }
+  catch {
+    if ($_.Exception.Message -notmatch 'PBO signature has no matching PBO: .*orphan\.pbo\.dayz\.bisign') { throw }
+  }
+  finally {
+    Remove-Item -LiteralPath $orphanSignature
+  }
+
   $shader = Join-Path $fixture 'lib\d3d11\ShaderSources_4_0\PS.hlsl'
   [System.IO.File]::WriteAllBytes($shader, (New-Object byte[] 0))
   $negativeArguments.Role = 'client'
