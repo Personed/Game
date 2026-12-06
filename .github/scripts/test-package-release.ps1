@@ -114,7 +114,19 @@ try {
       throw "$role manifest must be UTF-8 without a BOM."
     }
     if ([System.Text.Encoding]::UTF8.GetString($stagedManifest).Contains("`r")) { throw "$role manifest must use LF line endings." }
-    $paths = [string[]]@($lines | ForEach-Object { ($_ -split "`t", 3)[2] })
+    $paths = [string[]]@($lines | ForEach-Object {
+      $hash, $size, $relativePath = $_ -split "`t", 3
+      if ($hash -cnotmatch '^[0-9a-f]{64}$' -or $size -notmatch '^[0-9]+$' -or -not $relativePath) {
+        throw "$role manifest contains a malformed entry: $_"
+      }
+      $filePath = Join-Path $stage $relativePath
+      $file = Get-Item -LiteralPath $filePath
+      $actualHash = (Get-FileHash -LiteralPath $filePath -Algorithm SHA256).Hash.ToLowerInvariant()
+      if ($file.Length -ne [long]$size -or $actualHash -cne $hash) {
+        throw "$role manifest entry does not match the staged file: $relativePath"
+      }
+      $relativePath
+    })
     $sortedPaths = [string[]]$paths.Clone()
     [Array]::Sort($sortedPaths, [System.StringComparer]::Ordinal)
     if ([string]::Join("`n", $paths) -cne [string]::Join("`n", $sortedPaths)) {
