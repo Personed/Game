@@ -20,6 +20,10 @@ jobs:
         with:
           lfs: false
 
+      - name: Check package script with small fixtures
+        shell: pwsh
+        run: pwsh -File .github/scripts/test-package-release.ps1
+
       - uses: microsoft/setup-msbuild@v2
         with:
           vs-version: '[18.0,19.0)'
@@ -50,10 +54,6 @@ jobs:
             Copy-Item -LiteralPath $executable -Destination $destination
             Get-ChildItem -LiteralPath $source -File -Filter '*.dll' | Copy-Item -Destination $destination
           }
-
-      - name: Check package script with small fixtures
-        shell: pwsh
-        run: pwsh -File .github/scripts/test-package-release.ps1
 
       - name: Write candidate metadata
         if: github.event_name == 'workflow_dispatch'
