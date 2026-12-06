@@ -133,6 +133,13 @@ try {
       throw "$role manifest entries are not ordinally sorted."
     }
     if ($paths -contains 'content-manifest.txt') { throw 'Manifest must exclude itself.' }
+    $stagedPaths = [string[]]@(Get-ChildItem -LiteralPath $stage -File -Force -Recurse |
+      ForEach-Object { $_.FullName.Substring($stage.Length).TrimStart('\', '/').Replace('\', '/') } |
+      Where-Object { $_ -cne 'content-manifest.txt' })
+    [Array]::Sort($stagedPaths, [System.StringComparer]::Ordinal)
+    if ([string]::Join("`n", $paths) -cne [string]::Join("`n", $stagedPaths)) {
+      throw "$role manifest does not list each staged file exactly once."
+    }
     if ($sevenZip) {
       $parts = @(Get-ChildItem -LiteralPath (Split-Path -Parent $archive) -File -Filter ((Split-Path -Leaf $archive) + '.*') |
         Where-Object { $_.Name -match '\.\d{3}$' })
