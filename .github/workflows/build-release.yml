@@ -33,8 +33,23 @@ jobs:
         shell: pwsh
         run: |
           foreach ($configuration in @('Retail', 'Retail Server')) {
-            msbuild Game.sln -m -t:Build "-p:Configuration=$configuration" -p:Platform=x64
-            if ($LASTEXITCODE -ne 0) { throw "$configuration build failed ($LASTEXITCODE)" }
+            $configurationSlug = $configuration.Replace(' ', '-')
+            $errorLog = Join-Path $env:RUNNER_TEMP "msbuild-$configurationSlug.errors"
+            msbuild Game.sln -m -t:Build "-p:Configuration=$configuration" -p:Platform=x64 -nologo -verbosity:minimal `
+              "-consoleLoggerParameters:ErrorsOnly;Summary" "-fileLoggerParameters:LogFile=$errorLog;ErrorsOnly;Encoding=UTF-8"
+            $exitCode = $LASTEXITCODE
+            if ($exitCode -ne 0) {
+              $message = "MSBuild failed for $configuration with exit code $exitCode."
+              if (Test-Path -LiteralPath $errorLog -PathType Leaf) {
+                $codes = @(Select-String -LiteralPath $errorLog -Pattern '\berror\s+([A-Z]+\d{4})\s*:' |
+                  ForEach-Object { $_.Matches[0].Groups[1].Value.ToUpperInvariant() } |
+                  Sort-Object -Unique)
+                if ($codes.Count) { $message += " Error codes $($codes -join ', ')." }
+              }
+              "### Windows compilation" >> $env:GITHUB_STEP_SUMMARY
+              $message >> $env:GITHUB_STEP_SUMMARY
+              throw $message
+            }
           }
 
       - name: Collect candidate binaries
