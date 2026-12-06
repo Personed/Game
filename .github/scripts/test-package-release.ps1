@@ -1,6 +1,6 @@
 param(
   [string]$RepositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
-  [string]$PublicKeyPath = (Join-Path $PSScriptRoot '..\..\release-assets\client\Keys\dayz.bikey')
+  [string]$PublicKeyPath = (Join-Path $RepositoryRoot 'release-assets\client\Keys\dayz.bikey')
 )
 
 $ErrorActionPreference = 'Stop'
