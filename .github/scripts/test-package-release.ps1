@@ -184,6 +184,22 @@ try {
   }
   Write-FakePe $serverExe 0x8664
 
+  $signature = Join-Path $fixture 'release-assets\server\Addons\fixture.pbo.dayz.bisign'
+  $signatureBytes = [System.IO.File]::ReadAllBytes($signature)
+  Remove-Item -LiteralPath $signature
+  $negativeArguments.StageDirectory = Join-Path $fixture 'stage\missing-signature'
+  $negativeArguments.ManifestPath = Join-Path $fixture 'manifests\missing-signature.txt'
+  try {
+    & $packager @negativeArguments | Out-Null
+    throw 'The packager accepted a PBO without its companion signature.'
+  }
+  catch {
+    if ($_.Exception.Message -notmatch 'PBO signature is missing: .*fixture\.pbo') { throw }
+  }
+  finally {
+    [System.IO.File]::WriteAllBytes($signature, $signatureBytes)
+  }
+
   $shader = Join-Path $fixture 'lib\d3d11\ShaderSources_4_0\PS.hlsl'
   [System.IO.File]::WriteAllBytes($shader, (New-Object byte[] 0))
   $negativeArguments.Role = 'client'
