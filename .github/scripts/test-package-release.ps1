@@ -148,11 +148,18 @@ try {
       }
       $checksums = [System.IO.File]::ReadAllLines("$archive.parts.sha256")
       if ($checksums.Count -ne $parts.Count) { throw "$role checksum count does not match its ZIP parts." }
+      $partsByName = [System.Collections.Generic.Dictionary[string, System.IO.FileInfo]]::new([System.StringComparer]::Ordinal)
+      foreach ($part in $parts) { $partsByName.Add($part.Name, $part) }
       foreach ($line in $checksums) {
         $match = [regex]::Match($line, '^([0-9a-f]{64})  (.+)$')
         if (-not $match.Success) { throw "$role checksum file is malformed." }
-        $partPath = Join-Path (Split-Path -Parent $archive) $match.Groups[2].Value
-        if ((Get-FileHash -LiteralPath $partPath -Algorithm SHA256).Hash.ToLowerInvariant() -ne $match.Groups[1].Value) {
+        $partName = $match.Groups[2].Value
+        if (-not $partsByName.ContainsKey($partName)) {
+          throw "$role checksum file names an unknown or duplicate ZIP part: $partName"
+        }
+        $part = $partsByName[$partName]
+        [void]$partsByName.Remove($partName)
+        if ((Get-FileHash -LiteralPath $part.FullName -Algorithm SHA256).Hash.ToLowerInvariant() -ne $match.Groups[1].Value) {
           throw "$role ZIP part checksum does not match."
         }
       }
