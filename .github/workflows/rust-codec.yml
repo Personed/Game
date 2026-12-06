@@ -27,4 +27,10 @@ jobs:
         with:
           persist-credentials: false
       - name: Run codec and ABI tests
-        run: cargo test --locked
+        run: cargo test --locked --target-dir "$RUNNER_TEMP/pbo-target"
+      - name: Link and run the C++ ABI smoke test
+        run: |
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/pbo-target"
+          cargo build --locked -p pbo_codec
+          c++ -std=c++17 pbo_codec/tests/abi_smoke.cpp -L"$CARGO_TARGET_DIR/debug" -lpbo_codec -o "$RUNNER_TEMP/pbo-abi-smoke"
+          LD_LIBRARY_PATH="$CARGO_TARGET_DIR/debug" "$RUNNER_TEMP/pbo-abi-smoke"
