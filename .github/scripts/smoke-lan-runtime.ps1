@@ -61,6 +61,18 @@ function Get-LivingCharacters {
 }
 
 try {
+  $client = Start-Process (Join-Path $clientRoot 'DayZ.exe') -WorkingDirectory $clientRoot -ArgumentList '-window -nosplash -nosound -generateshaders' -PassThru
+  $client.WaitForExit(360000) | Out-Null
+  $client.Refresh()
+  $result.shaderExit = if ($client.HasExited) { $client.ExitCode }
+  $result.shaderFiles = @(Get-ChildItem (Join-Path $clientRoot 'bin') -File -Filter '*.shdc' |
+    Select-Object Name, Length)
+  if (-not $client.HasExited) { $null = Save-Desktop 'shader-generation' }
+  if (-not $client.HasExited -or $client.ExitCode -ne 0 -or $result.shaderFiles.Count -lt 3) {
+    throw 'The client did not finish generating all startup shader caches.'
+  }
+  $client = $null
+
   $storageOut = Join-Path $evidence 'persistence.stdout.log'
   $storageErr = Join-Path $evidence 'persistence.stderr.log'
   $storage = Start-Process powershell.exe -WorkingDirectory $serverRoot -ArgumentList "-NoProfile -File DayZLocalPersistence.ps1 -Root `"$serverRoot`"" -RedirectStandardOutput $storageOut -RedirectStandardError $storageErr -PassThru
@@ -87,17 +99,19 @@ try {
   if (-not $bound) { throw 'Dedicated server did not bind the LAN port.' }
   $result.serverEndpoint = @($bound | ForEach-Object { "$($_.LocalAddress):$($_.LocalPort)" })
 
-  $client = Start-Process (Join-Path $clientRoot 'DayZ.exe') -WorkingDirectory $clientRoot -ArgumentList '-window -nosplash -nosound -generateshaders' -PassThru
-  $client.WaitForExit(300000) | Out-Null
-  $client.Refresh()
-  $result.shaderExit = if ($client.HasExited) { $client.ExitCode }
-  $result.shaderFiles = @(Get-ChildItem (Join-Path $clientRoot 'bin') -File -Filter '*.shdc' |
-    Select-Object Name, Length)
-  if (-not $client.HasExited) { $null = Save-Desktop 'shader-generation' }
-  if (-not $client.HasExited -or $client.ExitCode -ne 0 -or $result.shaderFiles.Count -lt 3) {
-    throw 'The client did not finish generating all startup shader caches.'
-  }
-  $client = $null
+  $possibleServerReports = @(
+    (Join-Path $serverRoot 'DayZServer.RPT'),
+    (Join-Path $env:LOCALAPPDATA 'DayZ/DayZServer.RPT'),
+    (Join-Path $env:LOCALAPPDATA 'DayZServer/DayZServer.RPT')
+  )
+  $deadline = (Get-Date).AddSeconds(90)
+  do {
+    if ($server.HasExited) { throw "Dedicated server exited with code $($server.ExitCode) before starting the mission." }
+    $reports = @($possibleServerReports | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
+    $missionReady = $reports -and (Select-String -LiteralPath $reports -SimpleMatch 'DBLoadHost local persistence' -Quiet)
+    if (-not $missionReady) { Start-Sleep -Seconds 3 }
+  } until ($missionReady -or (Get-Date) -ge $deadline)
+  $result.missionInitializedBeforeClient = [bool]$missionReady
 
   foreach ($attempt in 1..2) {
     $client = Start-Process (Join-Path $clientRoot 'DayZ.exe') -WorkingDirectory $clientRoot -ArgumentList $clientArgs -PassThru

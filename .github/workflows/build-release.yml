@@ -124,26 +124,37 @@ jobs:
           $work = Join-Path $env:RUNNER_TEMP 'dayz-lan-smoke'
           New-Item -ItemType Directory -Path $work | Out-Null
           $evidence = New-Item -ItemType Directory -Path (Join-Path $work 'evidence')
+          $exact = $runtimeRevision -ceq $env:CANDIDATE_REVISION
           foreach ($role in 'client', 'server') {
-            $stage = Join-Path $work "$role-stage"
-            $archive = Join-Path $work "$role.zip"
-            $hash = & .github/scripts/package-release.ps1 -Role $role -BinaryDirectory "candidate/$role" -StageDirectory $stage -ManifestPath (Join-Path $work "$role.manifest") -ArchivePath $archive -ChecksumPath (Join-Path $work "$role.sha256") -SevenZipPath $sevenZip
+            $stage = Join-Path $work $role
+            $archiveOptions = @{}
+            if ($exact) {
+              $stage = Join-Path $work "$role-stage"
+              $archiveOptions = @{
+                ArchivePath = (Join-Path $work "$role.zip")
+                ChecksumPath = (Join-Path $work "$role.sha256")
+                SevenZipPath = $sevenZip
+              }
+            }
+            $hash = & .github/scripts/package-release.ps1 -Role $role -BinaryDirectory "candidate/$role" -StageDirectory $stage -ManifestPath (Join-Path $work "$role.manifest") @archiveOptions
             if ($hash -cnotmatch '^[0-9a-f]{64}$') { throw "Packaging did not return a hash for $role." }
             Copy-Item -LiteralPath (Join-Path $work "$role.manifest") -Destination $evidence.FullName
             "$role package manifest SHA-256: $hash"
-            Remove-Item -LiteralPath $stage -Recurse -Force
+            if ($exact) { Remove-Item -LiteralPath $stage -Recurse -Force }
           }
           Remove-Item -LiteralPath .git/lfs/objects -Recurse -Force
           foreach ($role in 'server', 'client') {
-            & $sevenZip x (Join-Path $work "$role.zip.001") "-o$(Join-Path $work $role)" -y | Out-Host
-            if ($LASTEXITCODE -ne 0) { throw "Extraction failed for $role." }
+            if ($exact) {
+              & $sevenZip x (Join-Path $work "$role.zip.001") "-o$(Join-Path $work $role)" -y | Out-Host
+              if ($LASTEXITCODE -ne 0) { throw "Extraction failed for $role." }
+              Get-ChildItem -LiteralPath $work -File -Filter "$role.zip.*" | Remove-Item -Force
+            }
             $executable = if ($role -eq 'client') { 'DayZ.exe' } else { 'DayZServer.exe' }
             $extracted = Join-Path $work "$role/$executable"
             $row = $metadata.files | Where-Object { $_.path -ceq "$role/$executable" }
             $executableHash = (Get-FileHash -LiteralPath $extracted).Hash.ToLowerInvariant()
             if ($executableHash -cne $row.sha256) { throw "Extracted executable mismatch: $executable." }
             "$role executable SHA-256: $executableHash"
-            Get-ChildItem -LiteralPath $work -File -Filter "$role.zip.*" | Remove-Item -Force
           }
       - name: Observe dedicated server startup and LAN client attempts
         shell: pwsh
