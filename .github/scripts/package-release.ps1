@@ -62,8 +62,10 @@ function Resolve-LfsFile([string]$Path) {
   $oid = $oidMatch.Groups[1].Value
   $objectSize = [long]$sizeMatch.Groups[1].Value
   if (-not $script:lfsObjectRoot) {
-    $cacheLine = & git -C $repoRoot lfs env | Where-Object { $_.StartsWith('LocalMediaDir=') } | Select-Object -First 1
-    if ($LASTEXITCODE -ne 0 -or -not $cacheLine) { throw 'Could not locate the Git LFS object cache.' }
+    $lfsEnv = & git -C $repoRoot lfs env
+    if ($LASTEXITCODE -ne 0) { throw 'Could not read the Git LFS environment.' }
+    $cacheLine = $lfsEnv | Where-Object { $_.StartsWith('LocalMediaDir=') } | Select-Object -First 1
+    if (-not $cacheLine) { throw 'Could not locate the Git LFS object cache.' }
     $script:lfsObjectRoot = $cacheLine.Substring('LocalMediaDir='.Length)
   }
   $objectPath = Join-Path (Join-Path (Join-Path $lfsObjectRoot $oid.Substring(0, 2)) $oid.Substring(2, 2)) $oid

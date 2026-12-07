@@ -157,7 +157,11 @@ function Handle-Character($context, [string]$route) {
         }
         'lud0/find' {
             $saved = Read-PlayerRecord $uid
-            if ($null -eq $saved -or -not (Test-PlayerAlive $saved) -or -not $saved.model) { Send-Response $context 404 '{"error":"living character not found"}'; return }
+            if ($null -eq $saved -or -not (Test-PlayerAlive $saved) -or -not $saved.model) {
+                # A missing character is a normal lookup result on an available persistence service.
+                Send-Response $context 200 '{"model":null}'
+                return
+            }
             if (-not $saved.pos) { $saved | Add-Member -NotePropertyName pos -NotePropertyValue @(7500,7500,0) -Force }
             if (-not $saved.queue) { $saved | Add-Member -NotePropertyName queue -NotePropertyValue 0 -Force }
             $found = [ordered]@{ model = $saved.model; pos = @($saved.pos); queue = [int]$saved.queue }
