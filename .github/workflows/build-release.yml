@@ -33,7 +33,7 @@ jobs:
           cat evidence/observations.json
           for log in evidence/*.RPT; do
             printf '\n%s\n' "$log"
-            rg -i 'LAN PROBE|Error in expression|Error Undefined|Cannot load mission|ClientCameraPositionObject|DB(Load|Find|Create|Init)|authentication|signature check|disconnected|connection refused|scripted|game started' "$log" | head -n 70 || true
+            grep -aEi -m 70 'LAN PROBE|Error in expression|Error Undefined|Cannot load mission|ClientCameraPositionObject|DB(Load|Find|Create|Init)|authentication|signature check|disconnected|connection refused|scripted|game started' "$log" || true
           done
 
   smoke:
