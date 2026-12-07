@@ -42,7 +42,7 @@ jobs:
   smoke:
     if: inputs.inspect_run_id == ''
     runs-on: windows-2025-vs2026
-    timeout-minutes: 35
+    timeout-minutes: 45
     env:
       CANDIDATE_RUN_ID: ${{ inputs.candidate_run_id }}
       CANDIDATE_REVISION: ${{ inputs.candidate_revision }}
@@ -78,6 +78,7 @@ jobs:
             if (-not (Test-Path (Join-Path $env:SystemRoot "System32/$dll"))) { throw "Missing DirectX runtime file: $dll" }
           }
       - name: Recreate and extract the verified packages
+        id: packages
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -147,7 +148,6 @@ jobs:
             if ($exact) {
               & $sevenZip x (Join-Path $work "$role.zip.001") "-o$(Join-Path $work $role)" -y | Out-Host
               if ($LASTEXITCODE -ne 0) { throw "Extraction failed for $role." }
-              Get-ChildItem -LiteralPath $work -File -Filter "$role.zip.*" | Remove-Item -Force
             }
             $executable = if ($role -eq 'client') { 'DayZ.exe' } else { 'DayZServer.exe' }
             $extracted = Join-Path $work "$role/$executable"
@@ -156,6 +156,7 @@ jobs:
             if ($executableHash -cne $row.sha256) { throw "Extracted executable mismatch: $executable." }
             "$role executable SHA-256: $executableHash"
           }
+          if ($exact) { 'exact=true' >> $env:GITHUB_OUTPUT }
       - name: Observe dedicated server startup and LAN client attempts
         shell: pwsh
         env:
@@ -174,6 +175,30 @@ jobs:
             Set-Content -LiteralPath $missionPath -Value ($mission.Replace('call dbLoadPlayer;', "call dbLoadPlayer;`n$probe")) -NoNewline
           }
           & (Join-Path $env:RUNNER_TEMP 'smoke-lan-runtime.ps1')
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.packages.outputs.exact == 'true' && !inputs.trace_player_entry
+        continue-on-error: true
+        with:
+          name: dayz-client-windows-x64-candidate
+          path: |
+            ${{ runner.temp }}/dayz-lan-smoke/client.zip.*
+            ${{ runner.temp }}/dayz-lan-smoke/client.sha256
+            ${{ runner.temp }}/dayz-lan-smoke/client.manifest
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.packages.outputs.exact == 'true' && !inputs.trace_player_entry
+        continue-on-error: true
+        with:
+          name: dayz-server-windows-x64-candidate
+          path: |
+            ${{ runner.temp }}/dayz-lan-smoke/server.zip.*
+            ${{ runner.temp }}/dayz-lan-smoke/server.sha256
+            ${{ runner.temp }}/dayz-lan-smoke/server.manifest
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
       - uses: actions/upload-artifact@v7
         if: always()
         with:
