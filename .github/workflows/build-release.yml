@@ -36,7 +36,7 @@ jobs:
           cat evidence/observations.json
           for log in evidence/*.RPT; do
             printf '\n%s\n' "$log"
-            grep -aEi -m 70 'LAN PROBE|Error in expression|Error Undefined|Cannot load mission|ClientCameraPositionObject|DB(Load|Find|Create|Init)|authentication|signature check|disconnected|connection refused|scripted|game started' "$log" || true
+            grep -aEi -m 110 'LANProbe|Error in expression|Error Undefined|Cannot load mission|ClientCameraPositionObject|DB(Load|Find|Create|Init|Save)|SERVER: Creat|CLIENT [0-9]+|init_new(Player|Body)|scene ready|ready default|spawn.?point|authentication|signature check|disconnected|connection refused|scripted|game started|not found|is not a value' "$log" || true
           done
 
   smoke:
