@@ -16,6 +16,19 @@ Abra [Game.sln](Game.sln) no **Visual Studio 2026** com MSBuild, ferramentas C++
 | Cliente | `Retail` |
 | Servidor dedicado | `Retail Server` |
 
+O linker precisa do `steam_api64.lib` x64 do [Steamworks SDK](https://partner.steamgames.com/doc/sdk/api). Em um terminal de desenvolvimento x64 do Visual Studio, acrescente o diretório que contém a biblioteca à variável `LIB` antes de compilar. Por exemplo, com o SDK extraído em `C:\SDKs\steamworks`:
+
+```powershell
+$steamLib = 'C:\SDKs\steamworks\redistributable_bin\win64'
+if (-not (Test-Path -LiteralPath (Join-Path $steamLib 'steam_api64.lib') -PathType Leaf)) {
+    throw "steam_api64.lib ausente em $steamLib"
+}
+$env:LIB = "$steamLib;$env:LIB"
+cmd /c build\buildRelease.bat
+```
+
+O mesmo diretório precisa estar disponível ao linker no runner Windows. A execução requer o `steam_api64.dll` correspondente ao lado do executável ou em um diretório de busca de DLLs.
+
 No Windows, [`build\buildRelease.bat`](build/buildRelease.bat) executa as duas compilações na mesma ordem que o [workflow Build and Release](.github/workflows/build-release.yml). Consulte a [avaliação de desempenho](Docs/AVALIACAO_DESEMPENHO.md) para ver as revisões testadas, os resultados e os limites da validação em runtime.
 
 ## Estrutura
