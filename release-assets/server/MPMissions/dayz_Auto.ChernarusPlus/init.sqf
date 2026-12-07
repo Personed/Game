@@ -2,12 +2,18 @@ setTimeForScripts 90;
 
 call compile preprocessFileLineNumbers "\dz\modulesDayZ\init.sqf";
 
-if (isServer) then { dbLoadHost; };
-
 DZ_MP_CONNECT = true;
 DZ_MAX_ZOMBIES = 500;
 
-call dbLoadPlayer;
+if (isServer) then
+{
+  dbLoadHost;
+  if (isNil "dbLoadPlayer") then
+  {
+    dbLoadPlayer = compile preprocessFileLineNumbers "\dz\server\scripts\functions\dbLoadPlayer.sqf";
+  };
+  call dbLoadPlayer;
+};
 
 _humidity = random 1;
 //setDate getSystemTime;
