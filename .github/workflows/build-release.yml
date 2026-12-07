@@ -21,6 +21,34 @@ permissions:
   contents: read
   actions: read
 jobs:
+  wait-for-candidate:
+    if: inputs.inspect_run_id == '' && inputs.runtime_revision == '' && !inputs.trace_player_entry
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CANDIDATE_RUN_ID: ${{ inputs.candidate_run_id }}
+      CANDIDATE_REVISION: ${{ inputs.candidate_revision }}
+    steps:
+      - name: Wait for the requested Windows build
+        shell: bash
+        run: |
+          [[ "$CANDIDATE_RUN_ID" =~ ^[0-9]+$ && "$CANDIDATE_REVISION" =~ ^[0-9a-f]{40}$ ]]
+          while true; do
+            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN_ID" --jq '[.status, (.conclusion // "pending"), .head_sha] | @tsv')
+            read -r status conclusion revision <<< "$run"
+            if [[ "$revision" != "$CANDIDATE_REVISION" ]]; then
+              printf 'Candidate revision differs from %s.\n' "$CANDIDATE_REVISION" >&2
+              exit 1
+            fi
+            if [[ "$status" == completed ]]; then
+              if [[ "$conclusion" == success ]]; then exit 0; fi
+              printf 'Candidate build ended with %s.\n' "$conclusion" >&2
+              exit 1
+            fi
+            sleep 25
+          done
+
   previous-evidence:
     if: inputs.inspect_run_id != ''
     runs-on: ubuntu-latest
@@ -40,7 +68,8 @@ jobs:
           done
 
   smoke:
-    if: inputs.inspect_run_id == ''
+    needs: wait-for-candidate
+    if: always() && inputs.inspect_run_id == '' && (needs.wait-for-candidate.result == 'success' || needs.wait-for-candidate.result == 'skipped')
     runs-on: windows-2022
     timeout-minutes: 45
     env:
@@ -170,6 +199,7 @@ jobs:
             if (isNil "dbLoadPlayer") then { dbFindCharacter "LANProbeHandlerMissing"; } else { dbFindCharacter "LANProbeHandlerPresent"; };
             if (isNil "init_newBody") then { dbFindCharacter "LANProbeBodyHandlerMissing"; } else { dbFindCharacter "LANProbeBodyHandlerPresent"; };
             if (isNil "init_newPlayer") then { dbFindCharacter "LANProbeNewPlayerHandlerMissing"; } else { dbFindCharacter "LANProbeNewPlayerHandlerPresent"; };
+            diag_log format ["LANProbeSkinCount %1", count DZ_SkinsArray];
             if (count toArray (preprocessFileLineNumbers "\dz\server\scripts\functions\dbLoadPlayer.sqf") > 0) then {
               dbFindCharacter "LANProbeScriptPresent";
             } else { dbFindCharacter "LANProbeScriptMissing"; };
