@@ -1,9 +1,12 @@
 param(
   [string]$RepositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
-  [string]$PublicKeyPath = (Join-Path $PSScriptRoot '..\..\release-assets\client\Keys\dayz.bikey')
+  [string]$PublicKeyPath
 )
 
 $ErrorActionPreference = 'Stop'
+if (-not $PublicKeyPath) {
+  $PublicKeyPath = Join-Path $RepositoryRoot 'release-assets\client\Keys\dayz.bikey'
+}
 $expectedKeyHash = 'C1B027CCCC9136767AC11E66AEDB347030CAEB444502BF5CC300F17D7C544B22'
 $keyHash = (Get-FileHash -LiteralPath $PublicKeyPath -Algorithm SHA256).Hash
 if ($keyHash -ne $expectedKeyHash) { throw 'Self-check needs the real 157-byte Keys/dayz.bikey file.' }
@@ -59,7 +62,7 @@ function Write-PackageFixture([string]$Role) {
     $mission = Join-Path $assetRoot 'MPMissions\dayz_Auto.ChernarusPlus'
     New-Item -ItemType Directory -Path $mission -Force | Out-Null
     [System.IO.File]::WriteAllText((Join-Path $mission 'mission.sqm'), 'fixture')
-    [System.IO.File]::WriteAllText((Join-Path $assetRoot 'serverDZ.cfg'), 'class Missions {};')
+    [System.IO.File]::WriteAllText((Join-Path $assetRoot 'serverDZ.cfg'), "BattlEye = 0;`nclass Missions {};")
     foreach ($dataFile in @('spawnpoints_players.bin', 'proxyexport.bin')) {
       [System.IO.File]::WriteAllText((Join-Path $assetRoot $dataFile), 'fixture')
     }
@@ -137,6 +140,16 @@ try {
           throw "$role ZIP part checksum does not match."
         }
       }
+      $extract = Join-Path $fixture "extract\$role"
+      & $sevenZip.Source x -y "-o$extract" "$archive.001" | Out-Host
+      if ($LASTEXITCODE -ne 0) { throw "$role could not be extracted from the split archive." }
+      foreach ($line in $lines) {
+        $hash, $size, $path = $line -split "`t", 3
+        $file = Get-Item -LiteralPath (Join-Path $extract $path)
+        if ($file.Length -ne [long]$size -or (Get-FileHash -LiteralPath $file.FullName).Hash -ine $hash) {
+          throw "$role extracted content does not match the manifest: $path"
+        }
+      }
     }
   }
 
@@ -157,6 +170,19 @@ try {
     if ($_.Exception.Message -notmatch 'Wrong PE architecture.*0x014C') { throw }
   }
   Write-FakePe $serverExe 0x8664
+
+  $steamDll = Join-Path $negativeArguments.BinaryDirectory 'steam_api64_compat.dll'
+  Write-FakePe $steamDll 0x8664
+  $negativeArguments.StageDirectory = (Join-Path $fixture 'stage\unexpected-steam')
+  $negativeArguments.ManifestPath = (Join-Path $fixture 'manifests\unexpected-steam.txt')
+  try {
+    & $packager @negativeArguments | Out-Null
+    throw 'The packager accepted a Steam DLL in a private/LAN package.'
+  }
+  catch {
+    if ($_.Exception.Message -notmatch 'Prohibited Steam/BattlEye package content: steam_api64_compat\.dll') { throw }
+  }
+  Remove-Item -LiteralPath $steamDll
 
   $shader = Join-Path $fixture 'lib\d3d11\ShaderSources_4_0\PS.hlsl'
   [System.IO.File]::WriteAllBytes($shader, (New-Object byte[] 0))
@@ -187,33 +213,34 @@ try {
   }
   Remove-Item -LiteralPath $looseCache
 
-  if ($sevenZip) {
-    $badArchive = Join-Path $fixture 'archives\checksum-collision.zip'
-    $badArguments = @{
-      Role = 'client'
-      BinaryDirectory = (Join-Path $fixture 'binaries\client')
-      StageDirectory = '.\stage\checksum-collision'
-      ManifestPath = '.\manifests\checksum-collision.txt'
-      RepositoryRoot = $fixture
-      ArchivePath = $badArchive
-      ChecksumPath = "$badArchive.001"
-      SevenZipPath = $sevenZip.Source
-      VolumeSizeBytes = 512
-    }
-    $collisionRejected = $false
-    Push-Location $fixture
-    try {
-      & $packager @badArguments | Out-Null
-    }
-    catch {
-      if ($_.Exception.Message -notmatch 'Checksum output cannot overwrite') { throw }
-      $collisionRejected = $true
-    }
-    finally {
-      Pop-Location
-    }
-    if (-not $collisionRejected) { throw 'The packager accepted a checksum path that would overwrite a ZIP volume.' }
-    if (Test-Path -LiteralPath "$badArchive.001") { throw 'The checksum collision check created an archive volume.' }
+  $badArchive = Join-Path $fixture 'archives\checksum-collision.zip'
+  $badArguments = @{
+    Role = 'client'
+    BinaryDirectory = (Join-Path $fixture 'binaries\client')
+    StageDirectory = '.\stage\checksum-collision'
+    ManifestPath = '.\manifests\checksum-collision.txt'
+    RepositoryRoot = $fixture
+    ArchivePath = $badArchive
+    ChecksumPath = "$badArchive.001"
+    VolumeSizeBytes = 512
+  }
+  $collisionRejected = $false
+  Push-Location $fixture
+  try {
+    & $packager @badArguments | Out-Null
+  }
+  catch {
+    if ($_.Exception.Message -notmatch 'Checksum output cannot overwrite') { throw }
+    $collisionRejected = $true
+  }
+  finally {
+    Pop-Location
+  }
+  if (-not $collisionRejected) { throw 'The packager accepted a checksum path that would overwrite a ZIP volume.' }
+  if (Test-Path -LiteralPath "$badArchive.001") { throw 'The checksum collision check created an archive volume.' }
+  if ((Test-Path -LiteralPath (Join-Path $fixture $badArguments.StageDirectory)) -or
+      (Test-Path -LiteralPath (Join-Path $fixture $badArguments.ManifestPath))) {
+    throw 'The checksum collision check created staging or manifest output.'
   }
 
   Write-Output 'Packaging self-check passed for client and server fixtures.'
