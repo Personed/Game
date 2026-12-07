@@ -187,33 +187,34 @@ try {
   }
   Remove-Item -LiteralPath $looseCache
 
-  if ($sevenZip) {
-    $badArchive = Join-Path $fixture 'archives\checksum-collision.zip'
-    $badArguments = @{
-      Role = 'client'
-      BinaryDirectory = (Join-Path $fixture 'binaries\client')
-      StageDirectory = '.\stage\checksum-collision'
-      ManifestPath = '.\manifests\checksum-collision.txt'
-      RepositoryRoot = $fixture
-      ArchivePath = $badArchive
-      ChecksumPath = "$badArchive.001"
-      SevenZipPath = $sevenZip.Source
-      VolumeSizeBytes = 512
-    }
-    $collisionRejected = $false
-    Push-Location $fixture
-    try {
-      & $packager @badArguments | Out-Null
-    }
-    catch {
-      if ($_.Exception.Message -notmatch 'Checksum output cannot overwrite') { throw }
-      $collisionRejected = $true
-    }
-    finally {
-      Pop-Location
-    }
-    if (-not $collisionRejected) { throw 'The packager accepted a checksum path that would overwrite a ZIP volume.' }
-    if (Test-Path -LiteralPath "$badArchive.001") { throw 'The checksum collision check created an archive volume.' }
+  $badArchive = Join-Path $fixture 'archives\checksum-collision.zip'
+  $badArguments = @{
+    Role = 'client'
+    BinaryDirectory = (Join-Path $fixture 'binaries\client')
+    StageDirectory = '.\stage\checksum-collision'
+    ManifestPath = '.\manifests\checksum-collision.txt'
+    RepositoryRoot = $fixture
+    ArchivePath = $badArchive
+    ChecksumPath = "$badArchive.001"
+    VolumeSizeBytes = 512
+  }
+  $collisionRejected = $false
+  Push-Location $fixture
+  try {
+    & $packager @badArguments | Out-Null
+  }
+  catch {
+    if ($_.Exception.Message -notmatch 'Checksum output cannot overwrite') { throw }
+    $collisionRejected = $true
+  }
+  finally {
+    Pop-Location
+  }
+  if (-not $collisionRejected) { throw 'The packager accepted a checksum path that would overwrite a ZIP volume.' }
+  if (Test-Path -LiteralPath "$badArchive.001") { throw 'The checksum collision check created an archive volume.' }
+  if ((Test-Path -LiteralPath (Join-Path $fixture $badArguments.StageDirectory)) -or
+      (Test-Path -LiteralPath (Join-Path $fixture $badArguments.ManifestPath))) {
+    throw 'The checksum collision check created staging or manifest output.'
   }
 
   Write-Output 'Packaging self-check passed for client and server fixtures.'

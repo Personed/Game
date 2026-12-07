@@ -12,13 +12,65 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  package-fixtures:
+    name: Package fixture checks
     if: ${{ ! startsWith(github.ref, 'refs/tags/') }}
     runs-on: windows-2025-vs2026
     steps:
       - uses: actions/checkout@v6
         with:
           lfs: false
+          sparse-checkout: |
+            .github/scripts
+            release-assets/client/Keys
+
+      - name: Check package script with small fixtures
+        shell: pwsh
+        run: pwsh -File .github/scripts/test-package-release.ps1
+
+  build:
+    needs: package-fixtures
+    if: ${{ ! startsWith(github.ref, 'refs/tags/') }}
+    runs-on: windows-2025-vs2026
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          lfs: false
+
+      - name: Check the Steamworks x64 link input
+        shell: pwsh
+        run: |
+          $importLibrary = 'steam_api64.lib'
+          $solutionMacro = '$(SolutionDir)'
+          $repoRoot = $PWD.Path
+          [xml]$project = Get-Content -LiteralPath (Join-Path $repoRoot 'lib/lib.vcxproj') -Raw
+          $environmentPaths = @($env:LIB -split ';' | Where-Object { $_ })
+          foreach ($configuration in @('Retail', 'Retail Server')) {
+            $condition = "'`$(Configuration)|`$(Platform)'=='$configuration|x64'"
+            $link = ($project.Project.ItemDefinitionGroup | Where-Object Condition -eq $condition).Link
+            if (-not $link) { throw "Missing x64 linker settings for $configuration." }
+            $projectPaths = @($link.AdditionalLibraryDirectories -split ';' |
+              Where-Object { $_.StartsWith($solutionMacro) } |
+              ForEach-Object { Join-Path $repoRoot $_.Substring($solutionMacro.Length) })
+            $found = $false
+            foreach ($directory in $projectPaths + $environmentPaths) {
+              $candidate = Join-Path $directory $importLibrary
+              if (-not (Test-Path -LiteralPath $candidate -PathType Leaf)) { continue }
+              $stream = [IO.File]::OpenRead($candidate)
+              try {
+                $signature = [byte[]]::new(8)
+                $read = $stream.Read($signature, 0, $signature.Length)
+                $found = $read -eq $signature.Length -and
+                  [Text.Encoding]::ASCII.GetString($signature) -ceq "!<arch>`n"
+              } finally {
+                $stream.Dispose()
+              }
+              if ($found) { break }
+            }
+            if (-not $found) {
+              throw "Steamworks x64 archive $importLibrary is missing from the $configuration linker directories and LIB. Supply the import library from the Steamworks SDK."
+            }
+          }
 
       - uses: microsoft/setup-msbuild@v2
         with:
@@ -29,8 +81,23 @@ jobs:
         shell: pwsh
         run: |
           foreach ($configuration in @('Retail', 'Retail Server')) {
-            msbuild Game.sln -m -t:Build "-p:Configuration=$configuration" -p:Platform=x64
-            if ($LASTEXITCODE -ne 0) { throw "$configuration build failed ($LASTEXITCODE)" }
+            $configurationSlug = $configuration.Replace(' ', '-')
+            $errorLog = Join-Path $env:RUNNER_TEMP "msbuild-$configurationSlug.errors"
+            msbuild Game.sln -m -t:Build "-p:Configuration=$configuration" -p:Platform=x64 -nologo -verbosity:minimal `
+              "-consoleLoggerParameters:ErrorsOnly;Summary" "-fileLoggerParameters:LogFile=$errorLog;ErrorsOnly;Encoding=UTF-8"
+            $exitCode = $LASTEXITCODE
+            if ($exitCode -ne 0) {
+              $message = "MSBuild failed for $configuration with exit code $exitCode."
+              if (Test-Path -LiteralPath $errorLog -PathType Leaf) {
+                $codes = @(Select-String -LiteralPath $errorLog -Pattern '\berror\s+([A-Z]+\d{4})\s*:' |
+                  ForEach-Object { $_.Matches[0].Groups[1].Value.ToUpperInvariant() } |
+                  Sort-Object -Unique)
+                if ($codes.Count) { $message += " Error codes $($codes -join ', ')." }
+              }
+              "### Windows compilation" >> $env:GITHUB_STEP_SUMMARY
+              $message >> $env:GITHUB_STEP_SUMMARY
+              throw $message
+            }
           }
 
       - name: Collect candidate binaries
@@ -50,10 +117,6 @@ jobs:
             Copy-Item -LiteralPath $executable -Destination $destination
             Get-ChildItem -LiteralPath $source -File -Filter '*.dll' | Copy-Item -Destination $destination
           }
-
-      - name: Check package script with small fixtures
-        shell: pwsh
-        run: pwsh -File .github/scripts/test-package-release.ps1
 
       - name: Write candidate metadata
         if: github.event_name == 'workflow_dispatch'

@@ -320,6 +320,47 @@ try {
   foreach ($inputRoot in @($roleAssets, $binaryRoot, $stageFullPath)) {
     if (Test-PathWithin $manifestFullPath $inputRoot) { throw 'Manifest output must be separate from all package inputs and staging.' }
   }
+  if ($ArchivePath) {
+    $ArchivePath = Get-FullPath $ArchivePath
+    if (-not $ChecksumPath) { $ChecksumPath = "$ArchivePath.parts.sha256" }
+    $ChecksumPath = Get-FullPath $ChecksumPath
+    if ((Test-PathWithin $ArchivePath $stageFullPath) -or
+        (Test-PathWithin $ArchivePath $roleAssets) -or
+        (Test-PathWithin $ArchivePath $binaryRoot)) {
+      throw 'Archive output must be separate from package inputs and staging.'
+    }
+    $archiveLeaf = [System.IO.Path]::GetFileName($ArchivePath)
+    $checksumLeaf = [System.IO.Path]::GetFileName($ChecksumPath)
+    if ($checksumLeaf -ieq $archiveLeaf -or $checksumLeaf -match ('^' + [regex]::Escape($archiveLeaf) + '\.\d{3}$')) {
+      throw 'Checksum output cannot overwrite the archive or one of its split-volume files.'
+    }
+    if ($manifestFullPath -ieq $ArchivePath -or $manifestFullPath -match ('^' + [regex]::Escape($ArchivePath) + '\.\d{3}$')) {
+      throw 'Manifest output cannot overwrite the archive or one of its split-volume files.'
+    }
+    if ($ChecksumPath -ieq $manifestFullPath) {
+      throw 'Manifest and checksum outputs must be separate files.'
+    }
+    if ((Test-Path -LiteralPath $ArchivePath) -or (Test-Path -LiteralPath "$ArchivePath.001")) {
+      throw "Archive output already exists: $ArchivePath"
+    }
+    $archiveParent = Split-Path -Parent $ArchivePath
+    if ($archiveParent -and (Test-Path -LiteralPath $archiveParent -PathType Container)) {
+      $archiveLeaf = Split-Path -Leaf $ArchivePath
+      if (Get-ChildItem -LiteralPath $archiveParent -File -Filter "$archiveLeaf.*" |
+          Where-Object { $_.Name -match '\.\d{3}$' } | Select-Object -First 1) {
+        throw "Split archive parts already exist: $ArchivePath"
+      }
+    }
+    if (Test-Path -LiteralPath $ChecksumPath) { throw "Checksum output already exists: $ChecksumPath" }
+    foreach ($inputRoot in @($roleAssets, $binaryRoot, $stageFullPath)) {
+      if (Test-PathWithin $ChecksumPath $inputRoot) { throw 'Checksum output must be separate from package inputs and staging.' }
+    }
+    if (-not $SevenZipPath) {
+      $sevenZipCommand = Get-Command '7z.exe' -ErrorAction Stop
+      $SevenZipPath = $sevenZipCommand.Source
+    }
+    if (-not (Test-Path -LiteralPath $SevenZipPath -PathType Leaf)) { throw "7-Zip executable not found: $SevenZipPath" }
+  }
   if (Test-Path -LiteralPath $StageDirectory) {
     if (Get-ChildItem -LiteralPath $StageDirectory -Force | Select-Object -First 1) {
       throw "Stage directory must be new or empty: $StageDirectory"
@@ -343,39 +384,6 @@ try {
   $manifestHash = (Get-FileHash -LiteralPath $manifestStagePath -Algorithm SHA256).Hash.ToLowerInvariant()
 
   if ($ArchivePath) {
-    $ArchivePath = Get-FullPath $ArchivePath
-    if (-not $ChecksumPath) { $ChecksumPath = "$ArchivePath.parts.sha256" }
-    $ChecksumPath = Get-FullPath $ChecksumPath
-    if ((Test-PathWithin $ArchivePath $stageFullPath) -or
-        (Test-PathWithin $ArchivePath $roleAssets) -or
-        (Test-PathWithin $ArchivePath $binaryRoot)) {
-      throw 'Archive output must be separate from package inputs and staging.'
-    }
-    $archiveLeaf = [System.IO.Path]::GetFileName($ArchivePath)
-    $checksumLeaf = [System.IO.Path]::GetFileName($ChecksumPath)
-    if ($checksumLeaf -ieq $archiveLeaf -or $checksumLeaf -match ('^' + [regex]::Escape($archiveLeaf) + '\.\d{3}$')) {
-      throw 'Checksum output cannot overwrite the archive or one of its split-volume files.'
-    }
-    if ((Test-Path -LiteralPath $ArchivePath) -or (Test-Path -LiteralPath "$ArchivePath.001")) {
-      throw "Archive output already exists: $ArchivePath"
-    }
-    $archiveParent = Split-Path -Parent $ArchivePath
-    if ($archiveParent -and (Test-Path -LiteralPath $archiveParent -PathType Container)) {
-      $archiveLeaf = Split-Path -Leaf $ArchivePath
-      if (Get-ChildItem -LiteralPath $archiveParent -File -Filter "$archiveLeaf.*" |
-          Where-Object { $_.Name -match '\.\d{3}$' } | Select-Object -First 1) {
-        throw "Split archive parts already exist: $ArchivePath"
-      }
-    }
-    if (Test-Path -LiteralPath $ChecksumPath) { throw "Checksum output already exists: $ChecksumPath" }
-    foreach ($inputRoot in @($roleAssets, $binaryRoot, $stageFullPath)) {
-      if (Test-PathWithin $ChecksumPath $inputRoot) { throw 'Checksum output must be separate from package inputs and staging.' }
-    }
-    if (-not $SevenZipPath) {
-      $sevenZipCommand = Get-Command '7z.exe' -ErrorAction Stop
-      $SevenZipPath = $sevenZipCommand.Source
-    }
-    if (-not (Test-Path -LiteralPath $SevenZipPath -PathType Leaf)) { throw "7-Zip executable not found: $SevenZipPath" }
     if ($archiveParent) { New-Item -ItemType Directory -Path $archiveParent -Force | Out-Null }
     Push-Location $StageDirectory
     try {
