@@ -47,6 +47,7 @@ jobs:
       CANDIDATE_RUN_ID: ${{ inputs.candidate_run_id }}
       CANDIDATE_REVISION: ${{ inputs.candidate_revision }}
       RUNTIME_REVISION: ${{ inputs.runtime_revision }}
+      TRACE_PLAYER_ENTRY: ${{ inputs.trace_player_entry }}
       GIT_LFS_SKIP_SMUDGE: '1'
     steps:
       - uses: actions/checkout@v6
@@ -125,7 +126,7 @@ jobs:
           $work = Join-Path $env:RUNNER_TEMP 'dayz-lan-smoke'
           New-Item -ItemType Directory -Path $work | Out-Null
           $evidence = New-Item -ItemType Directory -Path (Join-Path $work 'evidence')
-          $exact = $runtimeRevision -ceq $env:CANDIDATE_REVISION
+          $exact = $runtimeRevision -ceq $env:CANDIDATE_REVISION -and $env:TRACE_PLAYER_ENTRY -cne 'true'
           foreach ($role in 'client', 'server') {
             $stage = Join-Path $work $role
             $archiveOptions = @{}
@@ -159,20 +160,22 @@ jobs:
           if ($exact) { 'exact=true' >> $env:GITHUB_OUTPUT }
       - name: Observe dedicated server startup and LAN client attempts
         shell: pwsh
-        env:
-          TRACE_PLAYER_ENTRY: ${{ inputs.trace_player_entry }}
         run: |
           if ($env:TRACE_PLAYER_ENTRY -ceq 'true') {
             $missionPath = Join-Path $env:RUNNER_TEMP 'dayz-lan-smoke/server/MPMissions/dayz_Auto.ChernarusPlus/init.sqf'
             $mission = Get-Content -LiteralPath $missionPath -Raw
             $probe = @'
           if (isServer) then {
-            diag_log format ["LAN PROBE load handler nil=%1; player script bytes=%2", isNil "dbLoadPlayer", count toArray (loadFile "\dz\server\scripts\functions\dbLoadPlayer.sqf")];
-            onPlayerConnecting { diag_log format ["LAN PROBE onPlayerConnecting id=%1 name=%2", _id, _name]; };
+            if (isNil "dbLoadPlayer") then { dbFindCharacter "LANProbeHandlerMissing"; } else { dbFindCharacter "LANProbeHandlerPresent"; };
+            if (count toArray (preprocessFileLineNumbers "\dz\server\scripts\functions\dbLoadPlayer.sqf") > 0) then {
+              dbFindCharacter "LANProbeScriptPresent";
+            } else { dbFindCharacter "LANProbeScriptMissing"; };
+            onPlayerConnecting { dbFindCharacter "LANProbeClientConnecting"; };
           };
           '@
             if (-not $mission.Contains('call dbLoadPlayer;')) { throw 'Could not place the mission diagnostics.' }
-            Set-Content -LiteralPath $missionPath -Value ($mission.Replace('call dbLoadPlayer;', "call dbLoadPlayer;`n$probe")) -NoNewline
+            Remove-Item -LiteralPath $missionPath -Force
+            Set-Content -LiteralPath $missionPath -Value ($mission.Replace('call dbLoadPlayer;', "$probe`ncall dbLoadPlayer;")) -NoNewline
           }
           & (Join-Path $env:RUNNER_TEMP 'smoke-lan-runtime.ps1')
       - uses: actions/upload-artifact@v7

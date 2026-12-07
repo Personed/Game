@@ -6,6 +6,7 @@ $serverRoot = Join-Path $work 'server'
 $clientRoot = Join-Path $work 'client'
 $port = 2302
 $serverArgs = "-config=serverDZ.cfg -ip=127.0.0.1 -port=$port -showscripterrors"
+if ($env:TRACE_PLAYER_ENTRY -ceq 'true') { $serverArgs += ' -netlog' }
 $clientArgs = "-window -nosplash -nosound -nopause -connect=127.0.0.1 -port=$port -name=LANSmoke -showscripterrors"
 $server = $null
 $client = $null
@@ -156,11 +157,11 @@ finally {
   $result | ConvertTo-Json -Depth 5 | Tee-Object -FilePath (Join-Path $evidence 'observations.json')
   foreach ($root in @($serverRoot, $clientRoot, $env:LOCALAPPDATA)) {
     if (-not $root) { continue }
-    Get-ChildItem -LiteralPath $root -Include '*.rpt', 'server-console.log', 'LocalPersistence.log' -File -Recurse -ErrorAction SilentlyContinue |
-      Where-Object { $_.Name -match 'dayz|server-console|LocalPersistence' } | ForEach-Object {
+    Get-ChildItem -LiteralPath $root -Include '*.rpt', 'server-console.log', 'LocalPersistence.log', 'net.log' -File -Recurse -ErrorAction SilentlyContinue |
+      Where-Object { $_.Name -match 'dayz|server-console|LocalPersistence|^net\.log$' } | ForEach-Object {
         Copy-Item -LiteralPath $_.FullName -Destination $evidence -Force
         "Relevant lines from $($_.Name)"
-        Select-String -LiteralPath $_.FullName -Pattern 'LAN PROBE|DBFindCharacter|DBLoadHost|DBCreateCharacter|Error in expression|Error Undefined|Cannot load mission|ClientCameraPositionObject|Create character|Cannot connect|Disconnected|Player .* (connecting|connected)|Game started|connection:|spawnForClient|Player .* agent|character was unable|failed to select|Error.*(compile|texture|surface)|DX11 engine|direct3d 11' |
+        Select-String -LiteralPath $_.FullName -Pattern 'LANProbe|DBFindCharacter|DBLoadHost|DBCreateCharacter|Error in expression|Error Undefined|Cannot load mission|ClientCameraPositionObject|Create character|Cannot connect|Disconnected|Player .* (connecting|connected)|Game started|connection:|spawnForClient|Player .* agent|character was unable|failed to select|Error.*(compile|texture|surface)|DX11 engine|direct3d 11|changed state|mission (sent|received|finished)' |
           Select-Object -Last 55 | ForEach-Object { $_.Line }
         Get-Content -LiteralPath $_.FullName -Tail 10
       }
