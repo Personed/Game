@@ -8,6 +8,10 @@ DZ_MAX_ZOMBIES = 500;
 if (isServer) then
 {
   dbLoadHost;
+  if ((isNil "init_newPlayer") || (isNil "init_newBody")) then
+  {
+    call compile preprocessFileLineNumbers "\dz\server\scripts\init.sqf";
+  };
   if (isNil "dbLoadPlayer") then
   {
     dbLoadPlayer = compile preprocessFileLineNumbers "\dz\server\scripts\functions\dbLoadPlayer.sqf";
