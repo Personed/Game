@@ -140,7 +140,9 @@ jobs:
             $executable = if ($role -eq 'client') { 'DayZ.exe' } else { 'DayZServer.exe' }
             $extracted = Join-Path $work "$role/$executable"
             $row = $metadata.files | Where-Object { $_.path -ceq "$role/$executable" }
-            if ((Get-FileHash -LiteralPath $extracted).Hash -ine $row.sha256) { throw "Extracted executable mismatch: $executable." }
+            $executableHash = (Get-FileHash -LiteralPath $extracted).Hash.ToLowerInvariant()
+            if ($executableHash -cne $row.sha256) { throw "Extracted executable mismatch: $executable." }
+            "$role executable SHA-256: $executableHash"
             Get-ChildItem -LiteralPath $work -File -Filter "$role.zip.*" | Remove-Item -Force
           }
       - name: Observe dedicated server startup and LAN client attempts

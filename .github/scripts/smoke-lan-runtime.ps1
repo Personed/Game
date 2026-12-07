@@ -36,10 +36,28 @@ function Save-Desktop([string]$Name) {
       try { $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size) }
       finally { $graphics.Dispose() }
       $bitmap.Save((Join-Path $evidence "$Name.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+      $colors = [System.Collections.Generic.HashSet[int]]::new()
+      for ($y = 4; $y -le 12; $y++) {
+        for ($x = 4; $x -le 12; $x++) {
+          $pixel = $bitmap.GetPixel([int]($bitmap.Width * $x / 16), [int]($bitmap.Height * $y / 16))
+          [void]$colors.Add($pixel.ToArgb())
+        }
+      }
+      return $colors.Count
     }
     finally { $bitmap.Dispose() }
   }
   catch { Write-Warning "Windows desktop capture unavailable: $($_.Exception.Message)" }
+}
+
+function Get-LivingCharacters {
+  $saveDir = Join-Path $serverRoot '!ConfigServer/PlayerSaves/Alive'
+  foreach ($save in @(Get-ChildItem -LiteralPath $saveDir -File -ErrorAction SilentlyContinue)) {
+    $character = Get-Content -LiteralPath $save.FullName -Raw | ConvertFrom-Json
+    if ($character.model -and @($character.pos).Count -eq 3) {
+      [pscustomobject]@{ model = $character.model; position = $character.pos }
+    }
+  }
 }
 
 try {
@@ -75,7 +93,7 @@ try {
   $result.shaderExit = if ($client.HasExited) { $client.ExitCode }
   $result.shaderFiles = @(Get-ChildItem (Join-Path $clientRoot 'bin') -File -Filter '*.shdc' |
     Select-Object Name, Length)
-  if (-not $client.HasExited) { Save-Desktop 'shader-generation' }
+  if (-not $client.HasExited) { $null = Save-Desktop 'shader-generation' }
   if (-not $client.HasExited -or $client.ExitCode -ne 0 -or $result.shaderFiles.Count -lt 3) {
     throw 'The client did not finish generating all startup shader caches.'
   }
@@ -95,10 +113,10 @@ try {
       exitCode = if ($client.HasExited) { $client.ExitCode }
       windowTitle = if (-not $client.HasExited) { $client.MainWindowTitle }
       serverExited = $server.HasExited
-      playerSaves = @(Get-ChildItem -LiteralPath (Join-Path $serverRoot '!ConfigServer/PlayerSaves/Alive') -File -ErrorAction SilentlyContinue).Count
+      livingCharacters = @(Get-LivingCharacters)
     }
     if (-not $client.HasExited) {
-      Save-Desktop "attempt-$attempt"
+      $result.attempts[-1].centerScreenColors = Save-Desktop "attempt-$attempt"
       $null = $client.CloseMainWindow()
       $result.attempts[-1].closedGracefully = $client.WaitForExit(12000)
       if (-not $client.HasExited) { Stop-Process -Id $client.Id; Wait-Process -Id $client.Id -Timeout 10 -ErrorAction SilentlyContinue }
@@ -119,6 +137,7 @@ finally {
   }
   $result.serverStopped = -not $server -or -not (Get-Process -Id $server.Id -ErrorAction SilentlyContinue)
   $result.configPreserved = (Get-FileHash $config).Hash -ceq $configHash
+  $result.livingCharactersAfterCleanup = @(Get-LivingCharacters)
   $result.persistedFiles = @(Get-ChildItem -Path (Join-Path $serverRoot '!ConfigServer/PlayerSaves'), (Join-Path $serverRoot 'storage_1') -Recurse -File -ErrorAction SilentlyContinue | Select-Object Name, Length)
   $result | ConvertTo-Json -Depth 5 | Tee-Object -FilePath (Join-Path $evidence 'observations.json')
   foreach ($root in @($serverRoot, $clientRoot, $env:LOCALAPPDATA)) {
