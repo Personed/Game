@@ -41,13 +41,35 @@ jobs:
         shell: pwsh
         run: |
           $importLibrary = 'steam_api64.lib'
-          $checkoutMatch = Get-ChildItem -LiteralPath $PWD.Path -Recurse -File -Filter $importLibrary |
-            Select-Object -First 1
-          $searchPathMatch = $env:LIB -split ';' | Where-Object {
-            $_ -and (Test-Path -LiteralPath (Join-Path $_ $importLibrary) -PathType Leaf)
-          } | Select-Object -First 1
-          if (-not ($checkoutMatch -or $searchPathMatch)) {
-            throw "The Steamworks x64 import library $importLibrary is missing from the checkout and LIB directories."
+          $solutionMacro = '$(SolutionDir)'
+          $repoRoot = $PWD.Path
+          [xml]$project = Get-Content -LiteralPath (Join-Path $repoRoot 'lib/lib.vcxproj') -Raw
+          $environmentPaths = @($env:LIB -split ';' | Where-Object { $_ })
+          foreach ($configuration in @('Retail', 'Retail Server')) {
+            $condition = "'`$(Configuration)|`$(Platform)'=='$configuration|x64'"
+            $link = ($project.Project.ItemDefinitionGroup | Where-Object Condition -eq $condition).Link
+            if (-not $link) { throw "Missing x64 linker settings for $configuration." }
+            $projectPaths = @($link.AdditionalLibraryDirectories -split ';' |
+              Where-Object { $_.StartsWith($solutionMacro) } |
+              ForEach-Object { Join-Path $repoRoot $_.Substring($solutionMacro.Length) })
+            $found = $false
+            foreach ($directory in $projectPaths + $environmentPaths) {
+              $candidate = Join-Path $directory $importLibrary
+              if (-not (Test-Path -LiteralPath $candidate -PathType Leaf)) { continue }
+              $stream = [IO.File]::OpenRead($candidate)
+              try {
+                $signature = [byte[]]::new(8)
+                $read = $stream.Read($signature, 0, $signature.Length)
+                $found = $read -eq $signature.Length -and
+                  [Text.Encoding]::ASCII.GetString($signature) -ceq "!<arch>`n"
+              } finally {
+                $stream.Dispose()
+              }
+              if ($found) { break }
+            }
+            if (-not $found) {
+              throw "Steamworks x64 archive $importLibrary is missing from the $configuration linker directories and LIB. Supply the import library from the Steamworks SDK."
+            }
           }
 
       - uses: microsoft/setup-msbuild@v2
