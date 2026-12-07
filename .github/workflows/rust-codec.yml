@@ -40,3 +40,26 @@ jobs:
           cargo build --locked -p pbo_codec
           c++ -std=c++17 pbo_codec/tests/abi_smoke.cpp -L"$CARGO_TARGET_DIR/debug" -lpbo_codec -o "$RUNNER_TEMP/pbo-abi-smoke"
           LD_LIBRARY_PATH="$CARGO_TARGET_DIR/debug" "$RUNNER_TEMP/pbo-abi-smoke"
+      - name: Link and run the C++ ABI smoke test with MSVC
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+
+          $targetDir = Join-Path $env:RUNNER_TEMP 'pbo-target'
+          cargo build --locked -p pbo_codec --target-dir $targetDir
+
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $installation = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $installation) {
+            throw 'Visual Studio with the x64 C++ tools was not found.'
+          }
+          & (Join-Path $installation 'Common7\Tools\Launch-VsDevShell.ps1') -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+
+          $debugDir = Join-Path $targetDir 'debug'
+          $smoke = Join-Path $debugDir 'pbo-abi-smoke.exe'
+          $object = Join-Path $debugDir 'pbo-abi-smoke.obj'
+          $importLibrary = Join-Path $debugDir 'pbo_codec.dll.lib'
+          & cl.exe /nologo /EHsc /std:c++17 "/Fo$object" "/Fe$smoke" pbo_codec/tests/abi_smoke.cpp $importLibrary
+          & $smoke
