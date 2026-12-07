@@ -14,6 +14,9 @@ on:
       inspect_run_id:
         type: string
         description: Read the logs of a previous LAN smoke run
+      runtime_revision:
+        type: string
+        description: Try different runtime files for diagnosis only
 permissions:
   contents: read
   actions: read
@@ -43,6 +46,7 @@ jobs:
     env:
       CANDIDATE_RUN_ID: ${{ inputs.candidate_run_id }}
       CANDIDATE_REVISION: ${{ inputs.candidate_revision }}
+      RUNTIME_REVISION: ${{ inputs.runtime_revision }}
       GIT_LFS_SKIP_SMUDGE: '1'
     steps:
       - uses: actions/checkout@v6
@@ -106,10 +110,16 @@ jobs:
             throw 'The candidate does not contain the expected executable and DLL set.'
           }
           Copy-Item -LiteralPath .github/scripts/smoke-lan-runtime.ps1 -Destination $env:RUNNER_TEMP
-          git checkout --detach $env:CANDIDATE_REVISION
+          $runtimeRevision = $env:RUNTIME_REVISION
+          if (-not $runtimeRevision) { $runtimeRevision = $env:CANDIDATE_REVISION }
+          if ($runtimeRevision -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid runtime revision.' }
+          if ($runtimeRevision -cne $env:CANDIDATE_REVISION) {
+            Write-Warning 'This diagnostic run combines executable and runtime revisions.'
+          }
+          git checkout --detach $runtimeRevision
           if ($LASTEXITCODE -ne 0) { throw 'Could not check out the exact runtime sources.' }
-          git lfs fetch --include='release-assets/client/**,release-assets/server/**' --exclude='' origin $env:CANDIDATE_REVISION
-          if ($LASTEXITCODE -ne 0) { throw "Git LFS download failed for $env:CANDIDATE_REVISION with exit $LASTEXITCODE." }
+          git lfs fetch --include='release-assets/client/**,release-assets/server/**' --exclude='' origin $runtimeRevision
+          if ($LASTEXITCODE -ne 0) { throw "Git LFS download failed for $runtimeRevision with exit $LASTEXITCODE." }
           $sevenZip = (Get-Command 7z.exe).Source
           $work = Join-Path $env:RUNNER_TEMP 'dayz-lan-smoke'
           New-Item -ItemType Directory -Path $work | Out-Null
