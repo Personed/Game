@@ -1,14 +1,28 @@
-# SourceDayZ — DayZ Source
+# SourceDayZ
 
-Este repositório contém o código-fonte do SourceDayZ.
+Código-fonte do cliente, do servidor dedicado e das ferramentas do SourceDayZ. A solução principal usa C++ no Windows x64. O workspace Rust contém o codec PBO.
 
-## Aviso obrigatório: Steam e BattlEye
+[Build e CI](#build-e-ci) · [Estrutura](#estrutura) · [Avaliação de desempenho](Docs/AVALIACAO_DESEMPENHO.md)
 
-**NÃO remova o Steam nem o BattlEye deste projeto.**
+> [!IMPORTANT]
+> Preserve as integrações da **Steam** (Steamworks e `steam_api64`) e do **BattlEye** no cliente, no servidor e nos scripts de build, instalação e empacotamento. Alterações que removam, desativem ou substituam essas integrações ficam fora do escopo do projeto.
 
-- A integração com a **Steam** (`steam_api64`, Steamworks e arquivos relacionados) é obrigatória e não pode ser removida.
-- O **BattlEye** e seus arquivos/serviços de proteção são obrigatórios e não podem ser removidos.
-- Pull requests ou alterações que removam, desativem ou substituam a Steam ou o BattlEye **não serão aceitos**.
-- Essa regra vale para o cliente, o servidor e qualquer script de build, instalação ou empacotamento.
+## Build e CI
 
-Mantenha a Steam e o BattlEye intactos em qualquer alteração.
+Abra [Game.sln](Game.sln) no **Visual Studio 2026** com MSBuild, ferramentas C++ x64 (toolset v145) e Windows SDK 10.0.26100.0. Selecione a plataforma **x64** e a configuração do alvo que você quer compilar.
+
+| Alvo | Configuração |
+| --- | --- |
+| Cliente | `Retail` |
+| Servidor dedicado | `Retail Server` |
+
+No Windows, [`build\buildRelease.bat`](build/buildRelease.bat) executa as duas compilações na mesma ordem que o [workflow Build and Release](.github/workflows/build-release.yml). Consulte a [avaliação de desempenho](Docs/AVALIACAO_DESEMPENHO.md) para ver as revisões testadas, os resultados e os limites da validação em runtime.
+
+## Estrutura
+
+| Caminho | Conteúdo |
+| --- | --- |
+| [`RV/`](RV/) | Código do motor e do jogo. |
+| [`FileBank/`](FileBank/) e [`binarize/`](binarize/) | Ferramentas de conteúdo e empacotamento. |
+| [`rust/`](rust/) | Workspace Rust com o crate `pbo_codec`. |
+| [`Docs/`](Docs/) | Notas técnicas e medições. |
