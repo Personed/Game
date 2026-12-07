@@ -95,6 +95,7 @@ try {
       exitCode = if ($client.HasExited) { $client.ExitCode }
       windowTitle = if (-not $client.HasExited) { $client.MainWindowTitle }
       serverExited = $server.HasExited
+      playerSaves = @(Get-ChildItem -LiteralPath (Join-Path $serverRoot '!ConfigServer/PlayerSaves/Alive') -File -ErrorAction SilentlyContinue).Count
     }
     if (-not $client.HasExited) {
       Save-Desktop "attempt-$attempt"
@@ -125,7 +126,10 @@ finally {
     Get-ChildItem -LiteralPath $root -Include '*.rpt', 'server-console.log', 'LocalPersistence.log' -File -Recurse -ErrorAction SilentlyContinue |
       Where-Object { $_.Name -match 'dayz|server-console|LocalPersistence' } | ForEach-Object {
         Copy-Item -LiteralPath $_.FullName -Destination $evidence -Force
-        Get-Content -LiteralPath $_.FullName -Tail 35
+        "Relevant lines from $($_.Name)"
+        Select-String -LiteralPath $_.FullName -Pattern 'LAN PROBE|DBFindCharacter|DBLoadHost|Error in expression|Error Undefined|Cannot load mission|ClientCameraPositionObject|Create character|Cannot connect|Disconnected|Player .* (connecting|connected)|Game started' |
+          Select-Object -Last 35 | ForEach-Object { $_.Line }
+        Get-Content -LiteralPath $_.FullName -Tail 10
       }
   }
 }

@@ -11,14 +11,37 @@ on:
       trace_player_entry:
         type: boolean
         default: false
+      inspect_run_id:
+        type: string
+        description: Read the logs of a previous LAN smoke run
 permissions:
   contents: read
   actions: read
 jobs:
+  previous-evidence:
+    if: inputs.inspect_run_id != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: lan-runtime-evidence
+          run-id: ${{ inputs.inspect_run_id }}
+          github-token: ${{ github.token }}
+          path: evidence
+      - name: Inspect previous client and server logs
+        run: |
+          cat evidence/observations.json
+          for log in evidence/*.RPT; do
+            printf '\n%s\n' "$log"
+            rg -i 'LAN PROBE|Error in expression|Error Undefined|Cannot load mission|ClientCameraPositionObject|DB(Load|Find|Create|Init)|authentication|signature check|disconnected|connection refused|scripted|game started' "$log" | head -n 70 || true
+          done
+
   smoke:
+    if: inputs.inspect_run_id == ''
     runs-on: windows-2025-vs2026
     timeout-minutes: 35
     env:
+      CANDIDATE_RUN_ID: ${{ inputs.candidate_run_id }}
       CANDIDATE_REVISION: ${{ inputs.candidate_revision }}
       GIT_LFS_SKIP_SMUDGE: '1'
     steps:
@@ -61,15 +84,26 @@ jobs:
           }
           $metadata = Get-Content candidate/candidate-metadata.json -Raw | ConvertFrom-Json
           if ($env:CANDIDATE_REVISION -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid candidate revision.' }
-          if ($metadata.candidateRevision -cne $env:CANDIDATE_REVISION -or $metadata.releaseTag -cne 'v0.1.0') {
-            throw 'Wrong candidate version.'
+          if ($metadata.candidateRevision -cne $env:CANDIDATE_REVISION -or
+              [string]$metadata.candidateRunId -cne $env:CANDIDATE_RUN_ID -or
+              $metadata.artifactName -cne "dayz-candidate-$env:CANDIDATE_RUN_ID") {
+            throw 'The candidate metadata does not match the requested workflow run and revision.'
           }
-          if (@($metadata.files).Count -ne 2) { throw 'Unexpected number of candidate files.' }
+          $expectedExecutables = @('client/DayZ.exe', 'server/DayZServer.exe')
+          $seen = @()
           foreach ($row in $metadata.files) {
-            if ($row.path -cnotin @('client/DayZ.exe', 'server/DayZServer.exe') -or
-                (Get-FileHash -LiteralPath "candidate/$($row.path)").Hash -ine $row.sha256) {
-              throw 'Candidate binary hash mismatch.'
+            if ($row.path -cnotin $expectedExecutables -and $row.path -cnotmatch '^(client|server)/[A-Za-z0-9_.-]+\.dll$') {
+              throw "Unexpected candidate path: $($row.path)."
             }
+            $file = Get-Item -LiteralPath "candidate/$($row.path)"
+            if ($file.Length -ne [long]$row.size -or (Get-FileHash -LiteralPath $file.FullName).Hash -ine $row.sha256) {
+              throw "Candidate binary hash/size mismatch: $($row.path)."
+            }
+            $seen += [string]$row.path
+          }
+          if ('client/DayZ.exe' -cnotin $seen -or 'server/DayZServer.exe' -cnotin $seen -or
+              @(Get-ChildItem -LiteralPath candidate/client,candidate/server -Recurse -Force -File).Count -ne $seen.Count) {
+            throw 'The candidate does not contain the expected executable and DLL set.'
           }
           Copy-Item -LiteralPath .github/scripts/smoke-lan-runtime.ps1 -Destination $env:RUNNER_TEMP
           git checkout --detach $env:CANDIDATE_REVISION
@@ -80,23 +114,23 @@ jobs:
           $work = Join-Path $env:RUNNER_TEMP 'dayz-lan-smoke'
           New-Item -ItemType Directory -Path $work | Out-Null
           $evidence = New-Item -ItemType Directory -Path (Join-Path $work 'evidence')
-          $expected = @{
-            client = 'a82a85c4b0edd0f4abbfb92ac073c5b2e2f190d43a4afe3fa1e1dad877679a88'
-            server = '05f945300f30af9d26f4f2dc296a3c0c74381d1921d93eea5909fae8d5b8689f'
-          }
           foreach ($role in 'client', 'server') {
             $stage = Join-Path $work "$role-stage"
             $archive = Join-Path $work "$role.zip"
             $hash = & .github/scripts/package-release.ps1 -Role $role -BinaryDirectory "candidate/$role" -StageDirectory $stage -ManifestPath (Join-Path $work "$role.manifest") -ArchivePath $archive -ChecksumPath (Join-Path $work "$role.sha256") -SevenZipPath $sevenZip
             if ($hash -cnotmatch '^[0-9a-f]{64}$') { throw "Packaging did not return a hash for $role." }
             Copy-Item -LiteralPath (Join-Path $work "$role.manifest") -Destination $evidence.FullName
-            if ($hash -cne $expected[$role]) { Write-Warning "The Windows content manifest differs for ${role}: expected $($expected[$role]), got $hash." }
+            "$role package manifest SHA-256: $hash"
             Remove-Item -LiteralPath $stage -Recurse -Force
           }
           Remove-Item -LiteralPath .git/lfs/objects -Recurse -Force
           foreach ($role in 'server', 'client') {
             & $sevenZip x (Join-Path $work "$role.zip.001") "-o$(Join-Path $work $role)" -y | Out-Host
             if ($LASTEXITCODE -ne 0) { throw "Extraction failed for $role." }
+            $executable = if ($role -eq 'client') { 'DayZ.exe' } else { 'DayZServer.exe' }
+            $extracted = Join-Path $work "$role/$executable"
+            $row = $metadata.files | Where-Object { $_.path -ceq "$role/$executable" }
+            if ((Get-FileHash -LiteralPath $extracted).Hash -ine $row.sha256) { throw "Extracted executable mismatch: $executable." }
             Get-ChildItem -LiteralPath $work -File -Filter "$role.zip.*" | Remove-Item -Force
           }
       - name: Observe dedicated server startup and LAN client attempts
