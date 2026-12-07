@@ -17,11 +17,16 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, windows-2025-vs2026]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
     defaults:
       run:
         working-directory: rust
+        shell: bash
     steps:
       - uses: actions/checkout@v6
         with:
@@ -29,6 +34,7 @@ jobs:
       - name: Run codec and ABI tests
         run: cargo test --locked --target-dir "$RUNNER_TEMP/pbo-target"
       - name: Link and run the C++ ABI smoke test
+        if: runner.os == 'Linux'
         run: |
           export CARGO_TARGET_DIR="$RUNNER_TEMP/pbo-target"
           cargo build --locked -p pbo_codec
