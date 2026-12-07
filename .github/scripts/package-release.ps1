@@ -29,6 +29,7 @@ $manifestName = 'content-manifest.txt'
 $expectedBikeyHash = 'C1B027CCCC9136767AC11E66AEDB347030CAEB444502BF5CC300F17D7C544B22'
 $expectedMachine = 0x8664
 $expectedExecutable = if ($Role -eq 'client') { 'DayZ.exe' } else { 'DayZServer.exe' }
+$lfsObjectRoot = $null
 
 function Get-FirstBytesText([string]$Path) {
   $stream = [System.IO.File]::OpenRead($Path)
@@ -60,13 +61,12 @@ function Resolve-LfsFile([string]$Path) {
 
   $oid = $oidMatch.Groups[1].Value
   $objectSize = [long]$sizeMatch.Groups[1].Value
-  $gitPath = & git -C $RepositoryRoot rev-parse --git-path lfs/objects
-  if ($LASTEXITCODE -ne 0) { throw 'Could not locate the Git LFS object cache.' }
-  $cacheRoot = [string]$gitPath
-  if (-not [System.IO.Path]::IsPathRooted($cacheRoot)) {
-    $cacheRoot = Join-Path $RepositoryRoot $cacheRoot
+  if (-not $script:lfsObjectRoot) {
+    $cacheLine = & git -C $repoRoot lfs env | Where-Object { $_.StartsWith('LocalMediaDir=') } | Select-Object -First 1
+    if ($LASTEXITCODE -ne 0 -or -not $cacheLine) { throw 'Could not locate the Git LFS object cache.' }
+    $script:lfsObjectRoot = $cacheLine.Substring('LocalMediaDir='.Length)
   }
-  $objectPath = Join-Path (Join-Path (Join-Path $cacheRoot $oid.Substring(0, 2)) $oid.Substring(2, 2)) $oid
+  $objectPath = Join-Path (Join-Path (Join-Path $lfsObjectRoot $oid.Substring(0, 2)) $oid.Substring(2, 2)) $oid
   if (-not (Test-Path -LiteralPath $objectPath -PathType Leaf)) {
     throw "Git LFS object $oid is not in the local cache. Fetch release-assets with 'git lfs fetch' first."
   }
@@ -134,7 +134,8 @@ function Assert-Package([string]$Stage) {
   if (-not $files) { throw 'The staged package is empty.' }
   foreach ($file in $files) {
     $relative = $file.FullName.Substring($Stage.TrimEnd('\', '/').Length).TrimStart('\', '/')
-    if ($relative -match '(?i)battleye|steam_api(?:64)?\.dll|steamclient(?:64)?\.dll|steam_appid\.txt') {
+    if ($relative -match 'battleye' -or
+        $file.Name -match '^(steam_api(?:64)?(?:_real|_compat)?\.dll|steamclient(?:64)?\.dll|steam_appid\.txt|be(?:client|server)(?:_x64)?\.dll)$') {
       throw "Prohibited Steam/BattlEye package content: $relative"
     }
     if ($file.Name -match '(?i)^d3d(?:x)?1[01](?:_[0-9]+)?\.dll$|^dxgi\.dll$') {
@@ -199,8 +200,12 @@ function Assert-Package([string]$Stage) {
         -not (Get-ChildItem -LiteralPath $mission -File -Recurse | Select-Object -First 1)) {
       throw 'Server mission MPMissions/dayz_Auto.ChernarusPlus is missing or empty.'
     }
-    if (-not (Test-Path -LiteralPath (Join-Path $Stage 'serverDZ.cfg') -PathType Leaf)) {
+    $config = Join-Path $Stage 'serverDZ.cfg'
+    if (-not (Test-Path -LiteralPath $config -PathType Leaf)) {
       throw 'Server root serverDZ.cfg is missing.'
+    }
+    if ((Get-Content -LiteralPath $config -Raw) -notmatch '(?m)^[ \t]*BattlEye[ \t]*=[ \t]*0[ \t]*;') {
+      throw 'The private/LAN server config requires BattlEye = 0;'
     }
     foreach ($dataFile in @('spawnpoints_players.bin', 'proxyexport.bin')) {
       $path = Join-Path $Stage $dataFile
@@ -387,7 +392,7 @@ try {
     if ($archiveParent) { New-Item -ItemType Directory -Path $archiveParent -Force | Out-Null }
     Push-Location $StageDirectory
     try {
-      & $SevenZipPath a -tzip -mx=1 -mmt=on "-v${VolumeSizeBytes}b" $ArchivePath '.\*' | Out-Host
+      & $SevenZipPath a -tzip -mx=1 -mmt=on "-v${VolumeSizeBytes}b" $ArchivePath '*' | Out-Host
       if ($LASTEXITCODE -ne 0) { throw "7-Zip archive creation failed: $LASTEXITCODE" }
     }
     finally {

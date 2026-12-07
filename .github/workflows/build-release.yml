@@ -12,7 +12,27 @@ permissions:
   contents: read
 
 jobs:
+  package-fixtures:
+    name: Check client and server packaging
+    if: ${{ ! startsWith(github.ref, 'refs/tags/') }}
+    runs-on: windows-2025-vs2026
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          lfs: false
+          sparse-checkout: |
+            .github/scripts
+            release-assets/client/Keys
+
+      - name: Test staging and split archives
+        shell: pwsh
+        run: |
+          $env:PATH = "$(Join-Path $env:ProgramFiles '7-Zip');$env:PATH"
+          Get-Command '7z.exe' -ErrorAction Stop | Out-Null
+          & .github/scripts/test-package-release.ps1
+
   build:
+    needs: package-fixtures
     if: ${{ ! startsWith(github.ref, 'refs/tags/') }}
     runs-on: windows-2025-vs2026
     steps:
@@ -29,7 +49,8 @@ jobs:
         shell: pwsh
         run: |
           foreach ($configuration in @('Retail', 'Retail Server')) {
-            msbuild Game.sln -m -t:Build "-p:Configuration=$configuration" -p:Platform=x64
+            msbuild Game.sln -m -t:Build "-p:Configuration=$configuration" -p:Platform=x64 `
+              -nologo -verbosity:minimal '-consoleLoggerParameters:ErrorsOnly;Summary'
             if ($LASTEXITCODE -ne 0) { throw "$configuration build failed ($LASTEXITCODE)" }
           }
 
@@ -37,8 +58,8 @@ jobs:
         shell: pwsh
         run: |
           $targets = @(
-            @{ Name = 'client'; Directory = 'build/port-x64/dist'; Executable = 'DayZ.exe' },
-            @{ Name = 'server'; Directory = 'build/port-x64/dist'; Executable = 'DayZServer.exe' }
+            @{ Name = 'client'; Directory = 'build/port-x64/dist/client'; Executable = 'DayZ.exe' },
+            @{ Name = 'server'; Directory = 'build/port-x64/dist/server'; Executable = 'DayZServer.exe' }
           )
 
           foreach ($target in $targets) {
@@ -50,10 +71,6 @@ jobs:
             Copy-Item -LiteralPath $executable -Destination $destination
             Get-ChildItem -LiteralPath $source -File -Filter '*.dll' | Copy-Item -Destination $destination
           }
-
-      - name: Check package script with small fixtures
-        shell: pwsh
-        run: pwsh -File .github/scripts/test-package-release.ps1
 
       - name: Write candidate metadata
         if: github.event_name == 'workflow_dispatch'
@@ -95,6 +112,8 @@ jobs:
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     runs-on: windows-2022
+    concurrency:
+      group: release-${{ github.ref }}
     permissions:
       contents: write
       actions: read
@@ -128,6 +147,7 @@ jobs:
             'Exact server command',
             'Exact client command',
             'Server config / mission',
+            'Private/LAN runtime outcome (Steam and BattlEye disabled)',
             'LAN join outcome',
             'Playable-world entry outcome',
             'Disconnect outcome',
@@ -201,8 +221,9 @@ jobs:
               [string]$candidateRun.name -cne 'Build and Release') {
             throw 'The candidate run used a different workflow.'
           }
-          if ([string]$candidateRun.head_sha -ine $env:CANDIDATE_REVISION) {
-            throw 'The candidate run revision does not match the compatibility report.'
+          if ([string]$candidateRun.head_sha -ine $env:CANDIDATE_REVISION -or
+              [string]$candidateRun.head_repository.full_name -ine $env:GITHUB_REPOSITORY) {
+            throw 'The candidate run revision or repository does not match the compatibility report.'
           }
 
           $metadataPath = Join-Path $PWD 'candidate/candidate-metadata.json'
@@ -284,24 +305,23 @@ jobs:
           New-Item -ItemType Directory -Path $outputRoot -Force | Out-Null
           New-Item -ItemType Directory -Path $stageRoot -Force | Out-Null
           $notesPath = Join-Path $outputRoot 'release-notes.md'
-          $notes = @"
-          Build: $tag
+          $notes = @'
+          Cliente `DayZ.exe` e servidor dedicado `DayZServer.exe` para Windows x64. Use os dois pacotes da mesma versão em rede privada/LAN, com Steam e BattlEye desativados.
 
-          Client: Retail x64. Dedicated server: Retail Server x64. These
-          packages are for private/LAN use only. Steam and BattlEye are
-          disabled; there is no account authentication or anti-cheat protection.
-
-          Each package is split into numbered ZIP parts. Download every part
-          into one folder and extract from the `.zip.001` file with 7-Zip.
-          "@
+          Baixe todas as partes do seu pacote, valide os hashes em `.parts.sha256` e extraia a partir de `.zip.001` com 7-Zip. Consulte `release-assets/README.md` na tag para preparar o DirectX, os shaders do cliente e a persistência do servidor.
+          '@
           [System.IO.File]::WriteAllText($notesPath, $notes, [System.Text.UTF8Encoding]::new($false))
-          $releaseCreated = $false
+          $releasesEndpoint = "repos/$env:GITHUB_REPOSITORY/releases"
+          $draftEndpoint = $null
           $expectedAssets = @()
 
           try {
-            gh release create $tag --draft --verify-tag --title "DayZ $tag" --notes-file $notesPath
+            # A release ID also identifies a draft before it is visible by tag.
+            $draftId = gh api --method POST $releasesEndpoint -f "tag_name=$tag" -f "name=DayZ $tag" `
+              -F draft=true -F "body=@$notesPath" --jq '.id'
             if ($LASTEXITCODE -ne 0) { throw "Could not create draft release: $LASTEXITCODE" }
-            $releaseCreated = $true
+            if ($draftId -notmatch '^[0-9]+$') { throw 'GitHub did not return a draft release ID.' }
+            $draftEndpoint = "$releasesEndpoint/$draftId"
 
             foreach ($package in @(
               @{ Role = 'client'; Name = 'Client'; Executable = 'DayZ.exe'; ExpectedManifest = $env:CLIENT_MANIFEST_SHA256 },
@@ -364,9 +384,12 @@ jobs:
               Remove-Item -LiteralPath $manifest, $checksums -Force
             }
 
-            $releaseJson = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$tag"
+            $releaseJson = gh api $draftEndpoint
             if ($LASTEXITCODE -ne 0) { throw 'Could not verify uploaded release assets.' }
             $release = $releaseJson | ConvertFrom-Json
+            if ($release.tag_name -cne $tag -or $release.draft -ne $true) {
+              throw 'The GitHub draft release does not match this tag.'
+            }
             $actualAssets = @($release.assets | ForEach-Object {
               [pscustomobject]@{
                 name = [string]$_.name
@@ -388,15 +411,17 @@ jobs:
               }
             }
 
-            gh release edit $tag --draft=false
+            $published = gh api --method PATCH $draftEndpoint -F draft=false
             if ($LASTEXITCODE -ne 0) { throw "Could not publish release: $LASTEXITCODE" }
-            $releaseCreated = $false
+            $publishedRelease = $published | ConvertFrom-Json
+            if ($publishedRelease.draft -ne $false) { throw 'GitHub still reports the release as a draft.' }
+            "Published $($publishedRelease.html_url)" >> $env:GITHUB_STEP_SUMMARY
           }
           catch {
-            if ($releaseCreated) {
-              $isDraft = gh release view $tag --json isDraft --jq '.isDraft' 2>$null
+            if ($draftEndpoint) {
+              $isDraft = gh api $draftEndpoint --jq '.draft' 2>$null
               if ($LASTEXITCODE -eq 0 -and $isDraft -eq 'true') {
-                gh release delete $tag --yes
+                gh api --method DELETE $draftEndpoint
               }
             }
             throw

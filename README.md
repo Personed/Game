@@ -2,13 +2,11 @@
 
 Este repositório contém o código-fonte do SourceDayZ.
 
-## Aviso obrigatório: Steam e BattlEye
+## Releases para rede privada/LAN
 
-**NÃO remova o Steam nem o BattlEye deste projeto.**
+Cada versão para Windows x64 inclui o cliente `DayZ.exe` e o servidor dedicado
+`DayZServer.exe` em pacotes próprios. Os dois executáveis são compilados com
+Steam e BattlEye desativados. Use os pacotes em uma rede privada ou LAN.
 
-- A integração com a **Steam** (`steam_api64`, Steamworks e arquivos relacionados) é obrigatória e não pode ser removida.
-- O **BattlEye** e seus arquivos/serviços de proteção são obrigatórios e não podem ser removidos.
-- Pull requests ou alterações que removam, desativem ou substituam a Steam ou o BattlEye **não serão aceitos**.
-- Essa regra vale para o cliente, o servidor e qualquer script de build, instalação ou empacotamento.
-
-Mantenha a Steam e o BattlEye intactos em qualquer alteração.
+Veja o [guia de build e execução](release-assets/README.md) e o
+[registro de compatibilidade](release-assets/COMPATIBILITY-TESTED.md).

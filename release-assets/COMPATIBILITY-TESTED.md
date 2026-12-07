@@ -23,6 +23,7 @@ the candidate IDs and SHA-256 values below.
 - Exact server command:
 - Exact client command:
 - Server config / mission:
+- Private/LAN runtime outcome (Steam and BattlEye disabled):
 - LAN join outcome:
 - Playable-world entry outcome:
 - Disconnect outcome:

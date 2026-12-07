@@ -48,8 +48,8 @@
   <PropertyGroup Label="UserMacros" />
   <PropertyGroup>
     <_ProjectFileVersion>10.0.30319.1</_ProjectFileVersion>
-    <OutDir Condition="'$(Configuration)|$(Platform)'=='Retail|x64'">$(SolutionDir)build\port-x64\dist\</OutDir>
-    <OutDir Condition="'$(Configuration)|$(Platform)'=='Retail Server|x64'">$(SolutionDir)build\port-x64\dist\</OutDir>
+    <OutDir Condition="'$(Configuration)|$(Platform)'=='Retail|x64'">$(SolutionDir)build\port-x64\dist\client\</OutDir>
+    <OutDir Condition="'$(Configuration)|$(Platform)'=='Retail Server|x64'">$(SolutionDir)build\port-x64\dist\server\</OutDir>
     <IntDir Condition="'$(Configuration)|$(Platform)'=='Retail|x64'">$(SolutionDir)build\port-x64\obj\lib\</IntDir>
     <IntDir Condition="'$(Configuration)|$(Platform)'=='Retail Server|x64'">$(SolutionDir)build\port-x64\obj\server\</IntDir>
     <LinkIncremental Condition="'$(Configuration)|$(Platform)'=='Retail|x64'">false</LinkIncremental>
@@ -82,7 +82,7 @@
       <FavorSizeOrSpeed>Size</FavorSizeOrSpeed>
       <OmitFramePointers>true</OmitFramePointers>
       <AdditionalIncludeDirectories>$(SolutionDir)extern\Botan\build\include;$(SolutionDir);$(SolutionDir)PhysicalLibs\RigidBody\ODE;$(SolutionDir)extern;$(WindowsSdkDir)Include\$(WindowsTargetPlatformVersion)\ucrt;$(SolutionDir)extern\dxsdk\include;%(AdditionalIncludeDirectories);$(SolutionDir)extern\SimulWeather;$(SolutionDir)extern\bullet2.76\src;$(SolutionDir)Enfusion\include</AdditionalIncludeDirectories>
-      <PreprocessorDefinitions>_ENABLE_PHYSICS=1;_RELEASE=1;NDEBUG;WIN32;_WINDOWS;_SUPER_RELEASE=1;_ENABLE_PBO_PROTECTION=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>_ENABLE_PHYSICS=1;_RELEASE=1;NDEBUG;WIN32;_WINDOWS;_SUPER_RELEASE=1;DAYZ_PRIVATE_SERVER;_ENABLE_PBO_PROTECTION=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <StringPooling>true</StringPooling>
       <ExceptionHandling>false</ExceptionHandling>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
@@ -109,12 +109,11 @@
     </PreLinkEvent>
     <Link>
       <AdditionalOptions>/LTCG %(AdditionalOptions)</AdditionalOptions>
-      <AdditionalDependencies>d3d11.lib;d3d10.lib;dxgi.lib;d3dx11.lib;d3dx10.lib;d3dcompiler.lib;DxErr.lib;shcore.lib;Delayimp.lib;ddraw.lib;Iphlpapi.lib;libvorbisfile_static.lib;libvorbis_static.lib;libogg.lib;winmm.lib;dxguid.lib;version.lib;rsa_x64.lib;libspeexMt.lib;libspeexdspMt.lib;libbulletcollision.lib;libbulletdynamics.lib;libbulletmath.lib;$(VCToolsInstallDir)lib\x64\legacy_stdio_definitions.lib;%(AdditionalDependencies);libtheora_static.lib;steam_api64.lib</AdditionalDependencies>
+      <AdditionalDependencies>d3d11.lib;d3d10.lib;dxgi.lib;d3dx11.lib;d3dx10.lib;d3dcompiler.lib;DxErr.lib;shcore.lib;Delayimp.lib;ddraw.lib;Iphlpapi.lib;libvorbisfile_static.lib;libvorbis_static.lib;libogg.lib;winmm.lib;dxguid.lib;version.lib;rsa_x64.lib;libspeexMt.lib;libspeexdspMt.lib;libbulletcollision.lib;libbulletdynamics.lib;libbulletmath.lib;$(VCToolsInstallDir)lib\x64\legacy_stdio_definitions.lib;%(AdditionalDependencies);libtheora_static.lib</AdditionalDependencies>
       <OutputFile>$(OutDir)$(TargetName)$(TargetExt)</OutputFile>
       <SuppressStartupBanner>true</SuppressStartupBanner>
       <AdditionalLibraryDirectories>$(SolutionDir)extern\DXSDK\Lib\x64;$(SolutionDir)DX11_Futura_Extraido\extern\dxsdk\Lib\x64;$(WindowsSdkDir)Lib\$(WindowsTargetPlatformVersion)\um\x64;$(SolutionDir)build\port-x64\RSA;$(SolutionDir)build\port-x64\audio;$(SolutionDir)build\port-x64\BulletCollision\;$(SolutionDir)build\port-x64\BulletDynamics\;$(SolutionDir)build\port-x64\LinearMath\;$(SolutionDir)build\port-x64\bin;$(SolutionDir)extern;%(AdditionalLibraryDirectories);$(SolutionDir)build\port-x64\SimulWeather</AdditionalLibraryDirectories>
       <IgnoreSpecificDefaultLibraries>libc.lib;wsock32.lib;%(IgnoreSpecificDefaultLibraries)</IgnoreSpecificDefaultLibraries>
-      <DelayLoadDLLs>steam_api64.dll;%(DelayLoadDLLs)</DelayLoadDLLs>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <GenerateMapFile>true</GenerateMapFile>
       <MapFileName>$(TargetDir)$(TargetName).map</MapFileName>
@@ -130,10 +129,6 @@
       <RandomizedBaseAddress>true</RandomizedBaseAddress>
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
     </Link>
-    <PostBuildEvent>
-      <Message>Copy Steamworks test runtime (AppID 480)</Message>
-      <Command>copy /Y &quot;$(SolutionDir)extern\Steamworks\bin\steam_api64.dll&quot; &quot;$(OutDir)steam_api64_real.dll&quot; &amp;&amp; copy /Y &quot;$(SolutionDir)extern\Steamworks\bin\steam_api64_compat.dll&quot; &quot;$(OutDir)steam_api64.dll&quot; &amp;&amp; copy /Y &quot;$(SolutionDir)extern\Steamworks\steam_appid.test.txt&quot; &quot;$(OutDir)steam_appid.txt&quot;</Command>
-    </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Retail Server|x64'">
     <PreBuildEvent>
@@ -154,7 +149,7 @@
       <FavorSizeOrSpeed>Size</FavorSizeOrSpeed>
       <OmitFramePointers>true</OmitFramePointers>
       <AdditionalIncludeDirectories>$(SolutionDir)extern\Botan\build\include;$(SolutionDir);$(SolutionDir)PhysicalLibs\RigidBody\ODE;$(SolutionDir)extern;$(WindowsSdkDir)Include\$(WindowsTargetPlatformVersion)\ucrt;$(SolutionDir)extern\dxsdk\include;%(AdditionalIncludeDirectories);$(SolutionDir)extern\SimulWeather;$(SolutionDir)extern\bullet2.76\src;$(SolutionDir)Enfusion\include</AdditionalIncludeDirectories>
-      <PreprocessorDefinitions>_ENABLE_PHYSICS=1;_RELEASE=1;NDEBUG;WIN32;_WINDOWS;_SUPER_RELEASE=1;_SERVER=1;_ENABLE_STEAM=1;_ENABLE_PBO_PROTECTION=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>_ENABLE_PHYSICS=1;_RELEASE=1;NDEBUG;WIN32;_WINDOWS;_SUPER_RELEASE=1;_SERVER=1;DAYZ_PRIVATE_SERVER;_ENABLE_PBO_PROTECTION=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <StringPooling>true</StringPooling>
       <ExceptionHandling>false</ExceptionHandling>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
@@ -181,12 +176,11 @@
     </PreLinkEvent>
     <Link>
       <AdditionalOptions>/LTCG %(AdditionalOptions)</AdditionalOptions>
-      <AdditionalDependencies>shcore.lib;Delayimp.lib;ddraw.lib;Iphlpapi.lib;libvorbisfile_static.lib;libvorbis_static.lib;libogg.lib;winmm.lib;dxguid.lib;version.lib;rsa_x64.lib;libspeexMt.lib;libspeexdspMt.lib;libbulletcollision.lib;libbulletdynamics.lib;libbulletmath.lib;$(VCToolsInstallDir)lib\x64\legacy_stdio_definitions.lib;%(AdditionalDependencies);libtheora_static.lib;steam_api64.lib</AdditionalDependencies>
+      <AdditionalDependencies>shcore.lib;Delayimp.lib;ddraw.lib;Iphlpapi.lib;libvorbisfile_static.lib;libvorbis_static.lib;libogg.lib;winmm.lib;dxguid.lib;version.lib;rsa_x64.lib;libspeexMt.lib;libspeexdspMt.lib;libbulletcollision.lib;libbulletdynamics.lib;libbulletmath.lib;$(VCToolsInstallDir)lib\x64\legacy_stdio_definitions.lib;%(AdditionalDependencies);libtheora_static.lib</AdditionalDependencies>
       <OutputFile>$(OutDir)$(TargetName)$(TargetExt)</OutputFile>
       <SuppressStartupBanner>true</SuppressStartupBanner>
       <AdditionalLibraryDirectories>$(SolutionDir)extern\DXSDK\Lib\x64;$(WindowsSdkDir)Lib\$(WindowsTargetPlatformVersion)\um\x64;$(SolutionDir)build\port-x64\RSA;$(SolutionDir)build\port-x64\audio;$(SolutionDir)build\port-x64\BulletCollision\;$(SolutionDir)build\port-x64\BulletDynamics\;$(SolutionDir)build\port-x64\LinearMath\;$(SolutionDir)build\port-x64\bin;$(SolutionDir)extern;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
       <IgnoreSpecificDefaultLibraries>libc.lib;wsock32.lib;%(IgnoreSpecificDefaultLibraries)</IgnoreSpecificDefaultLibraries>
-      <DelayLoadDLLs>steam_api64.dll;%(DelayLoadDLLs)</DelayLoadDLLs>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <GenerateMapFile>true</GenerateMapFile>
       <MapFileName>$(TargetDir)$(TargetName).map</MapFileName>
@@ -202,10 +196,6 @@
       <RandomizedBaseAddress>true</RandomizedBaseAddress>
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
     </Link>
-    <PostBuildEvent>
-      <Message>Copy Steamworks server runtime (AppID 480)</Message>
-      <Command>copy /Y &quot;$(SolutionDir)extern\Steamworks\bin\steam_api64.dll&quot; &quot;$(OutDir)steam_api64_real.dll&quot; &amp;&amp; copy /Y &quot;$(SolutionDir)extern\Steamworks\bin\steam_api64_compat.dll&quot; &quot;$(OutDir)steam_api64.dll&quot; &amp;&amp; copy /Y &quot;$(SolutionDir)extern\Steamworks\steam_appid.test.txt&quot; &quot;$(OutDir)steam_appid.txt&quot;</Command>
-    </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
     <None Include="..\El\LZO\lzo1x_d.ch" />

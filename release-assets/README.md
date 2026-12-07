@@ -23,6 +23,10 @@ msbuild Game.sln -m -p:Configuration=Retail -p:Platform=x64
 msbuild Game.sln -m "-p:Configuration=Retail Server" -p:Platform=x64
 ```
 
+`Retail` writes to `build/port-x64/dist/client/` and `Retail Server` writes to
+`build/port-x64/dist/server/`. Both configurations compile the private/LAN
+profile with Steam and BattlEye disabled.
+
 Every PBO must have its matching `.pbo.dayz.bisign`. Both trees must contain
 the public `Keys/dayz.bikey` whose SHA-256 is
 `C1B027CCCC9136767AC11E66AEDB347030CAEB444502BF5CC300F17D7C544B22`.
@@ -79,8 +83,14 @@ part. Download all parts for a role into one directory, verify them against
 the checksum file, then use 7-Zip to extract from that role's `.zip.001` file.
 Keep all numbered parts together; concatenating them is not required.
 
-These builds are for private/LAN use only. Steam identity/runtime integration
-and BattlEye anti-cheat are disabled, no account authentication exists, and
-there is no anti-cheat enforcement. Do not expose the server as a public or
-trusted service. A successful compatibility report is an operator-attested
-record, not automated proof.
+Use both packages from the same release in a private network or LAN. On the
+client, install the DirectX prerequisite listed above and run
+`DayZ.exe -window -nosplash -generateshaders` once from the extracted directory.
+On the server, start `DayZLocalPersistence.ps1 -Root <server-directory>` first.
+Wait for `http://127.0.0.1:28100/health` to report `ready`, then run
+`DayZServer.exe -config=serverDZ.cfg` from the server directory. Connect the
+client to the server's LAN address and game port. Keep the persistence service
+running while the server runs.
+
+Complete the compatibility record after testing both clean extracts, including
+entry into the playable world, disconnect, reconnect, and server cleanup.
