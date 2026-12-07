@@ -41,7 +41,7 @@ jobs:
 
   smoke:
     if: inputs.inspect_run_id == ''
-    runs-on: windows-2025-vs2026
+    runs-on: windows-2022
     timeout-minutes: 45
     env:
       CANDIDATE_RUN_ID: ${{ inputs.candidate_run_id }}
@@ -122,7 +122,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not check out the exact runtime sources.' }
           git lfs fetch --include='release-assets/client/**,release-assets/server/**' --exclude='' origin $runtimeRevision
           if ($LASTEXITCODE -ne 0) { throw "Git LFS download failed for $runtimeRevision with exit $LASTEXITCODE." }
-          $sevenZip = (Get-Command 7z.exe).Source
+          $env:PATH = "$(Join-Path $env:ProgramFiles '7-Zip');$env:PATH"
+          $sevenZip = (Get-Command 7z.exe -ErrorAction Stop).Source
           $work = Join-Path $env:RUNNER_TEMP 'dayz-lan-smoke'
           New-Item -ItemType Directory -Path $work | Out-Null
           $evidence = New-Item -ItemType Directory -Path (Join-Path $work 'evidence')
