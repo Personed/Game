@@ -161,7 +161,7 @@ finally {
       Where-Object { $_.Name -match 'dayz|server-console|LocalPersistence|^net\.log$' } | ForEach-Object {
         Copy-Item -LiteralPath $_.FullName -Destination $evidence -Force
         "Relevant lines from $($_.Name)"
-        Select-String -LiteralPath $_.FullName -Pattern 'LANProbe|DBFindCharacter|DBLoadHost|DBCreateCharacter|Error in expression|Error Undefined|Cannot load mission|ClientCameraPositionObject|Create character|Cannot connect|Disconnected|Player .* (connecting|connected)|Game started|connection:|spawnForClient|Player .* agent|character was unable|failed to select|Error.*(compile|texture|surface)|DX11 engine|direct3d 11|changed state|mission (sent|received|finished)' |
+        Select-String -LiteralPath $_.FullName -Pattern 'LANProbe|DBFindCharacter|DBLoadHost|DBCreateCharacter|DBSaveCharacter|Error in expression|Error Undefined|Cannot load mission|ClientCameraPositionObject|Create character|Cannot connect|Disconnected|Player .* (connecting|connected)|Game started|connection:|spawnForClient|Player .* agent|character was unable|failed to select|Error.*(compile|texture|surface)|DX11 engine|direct3d 11|changed state|mission (sent|received|finished)|SERVER: Creat|CLIENT [0-9]+|Recording player|init_new(Player|Body)' |
           Select-Object -Last 55 | ForEach-Object { $_.Line }
         Get-Content -LiteralPath $_.FullName -Tail 10
       }

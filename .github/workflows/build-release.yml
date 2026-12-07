@@ -168,6 +168,8 @@ jobs:
             $probe = @'
           if (isServer) then {
             if (isNil "dbLoadPlayer") then { dbFindCharacter "LANProbeHandlerMissing"; } else { dbFindCharacter "LANProbeHandlerPresent"; };
+            if (isNil "init_newBody") then { dbFindCharacter "LANProbeBodyHandlerMissing"; } else { dbFindCharacter "LANProbeBodyHandlerPresent"; };
+            if (isNil "init_newPlayer") then { dbFindCharacter "LANProbeNewPlayerHandlerMissing"; } else { dbFindCharacter "LANProbeNewPlayerHandlerPresent"; };
             if (count toArray (preprocessFileLineNumbers "\dz\server\scripts\functions\dbLoadPlayer.sqf") > 0) then {
               dbFindCharacter "LANProbeScriptPresent";
             } else { dbFindCharacter "LANProbeScriptMissing"; };
