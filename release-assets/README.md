@@ -16,11 +16,11 @@ matching role directory.
   `spawnpoints_players.bin` and `proxyexport.bin` contain ChernarusPlus
   player spawn points and loot locations.
 
-Build both x64 executables from the Visual Studio 2026 developer shell:
+Build either x64 executable from the Visual Studio 2026 developer shell.
 
 ```powershell
-msbuild Game.sln -m -p:Configuration=Retail -p:Platform=x64
-msbuild Game.sln -m "-p:Configuration=Retail Server" -p:Platform=x64
+.\tools\client\build.bat
+.\tools\server\build.bat
 ```
 
 Every PBO must have its matching `.pbo.dayz.bisign`. Both trees must contain
@@ -34,15 +34,14 @@ Server startup selects the root config with `-config=serverDZ.cfg`;
 Run the `Build and Release` workflow with **Run workflow** to build both
 targets and create the untagged `dayz-candidate-<run ID>` artifact (kept for 30
 days). Download and extract that artifact; it contains `client/`,
-`server/`, and `candidate-metadata.json`, but not the large LFS runtime
-payload. From a clean worktree checked out at `<candidate-revision>`, fetch the
-LFS objects into the local cache and package either role with the shared
-Windows PowerShell script:
+`server/`, and `candidate-metadata.json`, with the large LFS runtime files
+available separately from Git. Use `candidateRevision` from the metadata for
+`$revision`. In a clean worktree at that revision, fetch and package just the
+role you need. This example packages the client.
 
 ```powershell
-git lfs fetch --include='release-assets/client/**,release-assets/server/**' origin <candidate-revision>
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .github/scripts/package-release.ps1 `
-  -Role client `
+git lfs fetch --include='release-assets/client/**' origin $revision
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/client/package-release.ps1 `
   -BinaryDirectory .\candidate\client `
   -StageDirectory .\out\client `
   -ManifestPath .\out\DayZ-Client-content-manifest.txt `
@@ -50,9 +49,10 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .github/scripts/package-
   -ChecksumPath .\out\DayZ-Client.parts.sha256
 ```
 
-Use `-Role server`, `.\candidate\server`, and distinct output paths for the
-server. The script resolves LFS pointers from `.git/lfs/objects` without
-checking the payload out and requires hardlinks into the stage directory. Put
+For the server, fetch with `--include='release-assets/server/**'`, run
+`tools/server/package-release.ps1`, and use `.\candidate\server` and distinct
+output paths. The scripts resolve LFS pointers from `.git/lfs/objects` without
+checking the payload out and require hardlinks into the stage directory. Put
 the stage directory on the same volume as the checkout/LFS cache so the full
 payload is not copied. The script prints the content-manifest SHA-256. Extract
 each generated split archive from its `.zip.001` file into a separate clean
@@ -64,7 +64,25 @@ run `Get-FileHash .\candidate\client\DayZ.exe -Algorithm SHA256` and the
 equivalent command for `DayZServer.exe`. Use the script's returned hash for
 each package manifest hash.
 
-Run the small fixture check (no full runtime archive required):
+For a packaging-only checkout, use a partial clone and select the role's
+directories before fetching LFS. In a dedicated PowerShell session, set
+`$revision` from the candidate metadata and run the following commands.
+
+```powershell
+$role = 'client' # Use 'server' for the dedicated server.
+$paths = @('.github/scripts', "tools/$role", "release-assets/$role")
+if ($role -eq 'client') { $paths += 'lib/d3d11/ShaderSources_4_0' }
+
+$env:GIT_LFS_SKIP_SMUDGE = '1'
+git clone --filter=blob:none --sparse https://github.com/Personed/Game.git Game-package
+Set-Location Game-package
+git sparse-checkout set @paths
+git checkout --detach $revision
+git lfs fetch --include="release-assets/$role/**" origin $revision
+```
+
+Run the small fixture check from a source checkout to exercise both roles with
+synthetic runtime files.
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .github/scripts/test-package-release.ps1

@@ -48,8 +48,8 @@
   <PropertyGroup Label="UserMacros" />
   <PropertyGroup>
     <_ProjectFileVersion>10.0.30319.1</_ProjectFileVersion>
-    <OutDir Condition="'$(Configuration)|$(Platform)'=='Retail|x64'">$(SolutionDir)build\port-x64\dist\</OutDir>
-    <OutDir Condition="'$(Configuration)|$(Platform)'=='Retail Server|x64'">$(SolutionDir)build\port-x64\dist\</OutDir>
+    <OutDir Condition="'$(Configuration)|$(Platform)'=='Retail|x64'">$(SolutionDir)build\port-x64\dist\client\</OutDir>
+    <OutDir Condition="'$(Configuration)|$(Platform)'=='Retail Server|x64'">$(SolutionDir)build\port-x64\dist\server\</OutDir>
     <IntDir Condition="'$(Configuration)|$(Platform)'=='Retail|x64'">$(SolutionDir)build\port-x64\obj\lib\</IntDir>
     <IntDir Condition="'$(Configuration)|$(Platform)'=='Retail Server|x64'">$(SolutionDir)build\port-x64\obj\server\</IntDir>
     <LinkIncremental Condition="'$(Configuration)|$(Platform)'=='Retail|x64'">false</LinkIncremental>

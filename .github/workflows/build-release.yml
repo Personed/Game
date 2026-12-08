@@ -37,8 +37,8 @@ jobs:
         shell: pwsh
         run: |
           $targets = @(
-            @{ Name = 'client'; Directory = 'build/port-x64/dist'; Executable = 'DayZ.exe' },
-            @{ Name = 'server'; Directory = 'build/port-x64/dist'; Executable = 'DayZServer.exe' }
+            @{ Name = 'client'; Directory = 'build/port-x64/dist/client'; Executable = 'DayZ.exe' },
+            @{ Name = 'server'; Directory = 'build/port-x64/dist/server'; Executable = 'DayZServer.exe' }
           )
 
           foreach ($target in $targets) {
