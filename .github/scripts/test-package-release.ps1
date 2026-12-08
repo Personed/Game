@@ -72,11 +72,11 @@ try {
   if ($LASTEXITCODE -ne 0) { throw 'Could not initialize the temporary LFS cache fixture.' }
   foreach ($role in @('client', 'server')) {
     Write-PackageFixture $role
+    $rolePackager = Join-Path $PSScriptRoot "../../tools/$role/package-release.ps1"
     $stage = Join-Path $fixture "stage\$role"
     $manifest = Join-Path $fixture "manifests\$role.txt"
     $binaryRoot = Join-Path $fixture "binaries\$role"
     $arguments = @{
-      Role = $role
       BinaryDirectory = $binaryRoot
       StageDirectory = ".\stage\$role"
       ManifestPath = ".\manifests\$role.txt"
@@ -91,7 +91,7 @@ try {
     }
     Push-Location $fixture
     try {
-      $result = & $packager @arguments
+      $result = & $rolePackager @arguments
     }
     finally {
       Pop-Location
